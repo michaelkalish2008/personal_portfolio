@@ -31,6 +31,7 @@ pip install -r requirements.txt
 Below is the structure of this repository, which includes various files and directories associated with my projects:
 
 **personal_portfolio/**
+  - **changesentry/**: ChangeSentry, catching risky order changes before they become write-offs. A risk ML model, a structured-decision model and a drafting model orchestrated with LangGraph, traced and evaluated in LangSmith, with a Monte Carlo pilot simulation. Synthetic data for a fictional manufacturer. See its [README](personal_portfolio/changesentry/README.md) and the [case study](https://www.michael-kalish.com/changesentry/).
   - **Dockerfile**: Configuration file for Docker, used to build Docker containers. Once you go Docker, it's so hard to go back to running pip and anaconda straight on my computer...just build an image and run containers when you need them! Something goes wrong with the environment? Destroy the container and create a new one. Amazing.
   - **docker-compose.yaml**: A YAML file starting up a new docker container. Just execute "docker-compose up -d' from the directory and you got yourself a working environment for the whole repo!
   - **requirements.txt**: Lists all Python libraries required by the projects within the repo and used to build the docker image I use.

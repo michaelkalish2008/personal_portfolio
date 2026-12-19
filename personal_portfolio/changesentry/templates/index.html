@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChangeSentry · catch risky order changes before they become write-offs</title>
+<style>
+  :root{
+    --bg:#f5f6fa; --card:#fff; --line:#e6e8f0; --line2:#d6d9e4;
+    --ink:#121528; --ink2:#525770; --ink3:#9a9eb3; --bar:#1e2547;
+    --navy:#0f1733; --mag:#4f46e5; --mag-l:#eef2ff; --teal:#0e7490; --teal-l:#e0f2f7; --amberb:#f59e0b;
+    --green:#1f8a4c; --green-l:#e6f4ec; --amber:#c27803; --amber-l:#fdf3e0; --red:#c8312a; --red-l:#fbeaea;
+    --r:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+  button{font:inherit}
+  .app{display:grid;grid-template-columns:232px 1fr;min-height:100vh;background:linear-gradient(90deg,var(--navy) 232px,var(--bg) 232px)}
+  /* navy sidebar */
+  .side{background:var(--navy);color:#c7cbe0;display:flex;flex-direction:column;padding:18px 12px;position:sticky;top:0;height:100vh}
+  .brand{display:flex;gap:10px;align-items:center;padding:4px 8px 18px}
+  .brand .mk{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--mag),#7c6cf6);display:grid;place-items:center;flex:none}
+  .brand .mk svg{width:20px;height:20px}
+  .brand b{color:#fff;font-size:16px;letter-spacing:-.01em;display:block}.brand span{font-size:11.5px;color:#8d93b3}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .st{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:8px;color:#c7cbe0;cursor:pointer;border:0;background:none;font-size:14px;text-align:left}
+  .st svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;flex:none;opacity:.85}
+  .st:hover{background:rgba(255,255,255,.06);color:#fff}
+  .st.on{background:rgba(129,140,248,.18);color:#fff;box-shadow:inset 3px 0 0 var(--amberb)}
+  .sidefoot{margin-top:auto;padding:12px 8px 0;border-top:1px solid rgba(255,255,255,.08);font-size:11.5px;color:#8d93b3;line-height:1.5}
+  .sidefoot #status{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+  .sidefoot .pill{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.12);color:#c7cbe0;align-self:flex-start}
+  .sidefoot .pill.ok{background:rgba(16,185,129,.14);border-color:rgba(16,185,129,.35);color:#6ee7b7}
+  main{min-width:0;display:flex;flex-direction:column}
+  .top{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:#fff;border-bottom:1px solid var(--line)}
+  .top h1{font-size:17px;font-weight:650;margin:0}.top h1 span{font-size:12.5px;color:var(--ink3);font-weight:400;margin-left:10px}
+  .topr{display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .pill{font-size:11.5px;padding:4px 9px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);background:#fff}
+  .pill.ok{color:var(--green);border-color:#b9e2c9;background:var(--green-l)}
+  .co{font-size:12.5px;color:var(--ink2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fafafe}
+  .view{padding:16px 10px 12px;flex:1;display:flex;flex-direction:column;min-height:0}
+  .page{display:none;padding:4px 16px 18px;min-height:0}
+  .page.on{display:block}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0;box-shadow:0 1px 2px rgba(18,21,40,.04)}
+  .ct{font-size:13px;font-weight:600;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .ct .s{font-weight:400;color:var(--ink3);font-size:12px}
+  .muted{color:var(--ink2)} .tiny{font-size:12px} .ink3{color:var(--ink3)}
+  .big{font-size:52px;font-weight:300;letter-spacing:-.02em;line-height:1.05}
+  .big.mag{color:var(--mag)}
+  .sub{font-size:12.5px;color:var(--ink2);margin-top:6px}
+  .g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .g2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px}
+  .mt{margin-top:12px}
+  /* bar charts: dark bars, value at the end */
+  .hb{display:grid;grid-template-columns:200px 1fr;gap:4px 10px;align-items:center;font-size:12.5px}
+  .hb .l{text-align:right;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hb .b{display:flex;align-items:center;gap:6px;min-width:0}
+  .hb .b i{display:block;height:14px;background:var(--bar);border-radius:1px;min-width:2px}
+  .hb .b i.mag{background:var(--mag)} .hb .b i.teal{background:var(--teal)}
+  .hb .b em{font-style:normal;font-size:12px;white-space:nowrap}
+  .leg{display:flex;gap:14px;font-size:12px;color:var(--ink2);margin-bottom:8px}
+  .leg i{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px}
+  .btn{background:var(--ink);color:#fff;border:0;border-radius:8px;padding:8px 13px;font-weight:600;cursor:pointer;font-size:13px}
+  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line2)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+  .seg button{border:0;background:#fff;padding:6px 12px;cursor:pointer;font-size:13px;color:var(--ink2)}
+  .seg button.on{background:var(--ink);color:#fff}
+  .seg button.g{color:var(--mag);font-weight:600;box-shadow:inset 0 0 0 1.5px var(--mag);border-radius:0 7px 7px 0}
+  .seg button.g.on{background:var(--mag);color:#fff}
+  /* session strip */
+  .session{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) auto;gap:12px;align-items:center}
+  .sv{font-size:26px;font-weight:300}.sl{font-size:12px;color:var(--ink2)}
+  /* process graph */
+  .graph svg{width:100%;height:auto;display:block}
+  .gn{cursor:pointer}.gn:hover rect:not(.ring){stroke:var(--ink2)}
+  .gn rect{fill:#fff;stroke:var(--line2);stroke-width:1;rx:5}
+  .gn .t{font-size:10.5px;font-weight:600;fill:var(--ink)}
+  .gn .c{font-size:9.5px;fill:var(--ink2)}
+  .gn.guard rect{stroke:var(--mag);stroke-width:1.6;fill:#f5f6ff}
+  .gn.bad rect{stroke:var(--red)} .gn.bad .t{fill:var(--red)}
+  .gn.on rect{stroke:var(--mag);stroke-width:2.2}
+  .gn.done rect{stroke:var(--mag);fill:#eef2ff}
+  .gn.dim{opacity:.28}
+  .gn .ring{fill:none;stroke:var(--mag);stroke-width:2;stroke-dasharray:6 5;opacity:0}
+  .gn.on .ring{opacity:1;animation:dash 0.8s linear infinite}
+  @keyframes dash{to{stroke-dashoffset:-22}}
+  .ge{fill:none;stroke:var(--teal);stroke-linecap:round}
+  .ge.mag{stroke:var(--mag)} .ge.dash{stroke-dasharray:4 4;stroke:var(--ink3)}
+  .ge.hit{stroke:var(--mag);opacity:1}
+  .el{font-size:9px;fill:var(--ink2)} .el.elv{font-weight:700;fill:var(--ink);font-size:10px} .el.elr{fill:var(--red)}
+  .dot0{fill:#fff;stroke:var(--mag);stroke-width:1.6}
+  .tok{fill:var(--mag);filter:drop-shadow(0 0 4px rgba(79,70,229,.6))}
+  .tip{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid var(--ink3);color:var(--ink3);font:600 10px/1 Georgia,serif;font-style:italic;margin-left:5px;cursor:help;position:relative;vertical-align:1px}
+  .tip:hover,.tip:focus{border-color:var(--ink);color:var(--ink);outline:none}
+  .tip:hover::after,.tip:focus::after{content:attr(data-tip);position:absolute;left:50%;top:22px;transform:translateX(-30%);width:270px;background:var(--ink);color:#fff;font:400 12px/1.5 Inter,-apple-system,sans-serif;font-style:normal;padding:9px 11px;border-radius:8px;z-index:20;box-shadow:0 6px 20px rgba(0,0,0,.18);text-align:left}
+  .ktile{cursor:pointer;transition:.15s}.ktile:hover{border-color:var(--ink3)}
+  .ktile.on{border-color:var(--mag);box-shadow:0 0 0 3px var(--mag-l)}
+  .vb{display:grid;grid-template-columns:44px 1fr;gap:5px 8px;align-items:center;font-size:12px}
+  .vb .bx{display:flex;align-items:center;gap:6px}.vb .bx i{display:block;height:14px;background:var(--bar)}
+  .vb .bx i.mag{background:var(--mag)} .vb .sel{font-weight:700;color:var(--mag)}
+  .vb .row:hover i{opacity:.75}
+  #ftip{position:fixed;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;line-height:1.45;padding:7px 10px;border-radius:7px;z-index:30;display:none;max-width:260px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  .hist i:hover{opacity:.7}
+  .hb [data-t]{cursor:default}.hb .b[data-t]:hover i{opacity:.7}
+  .hero{padding:10px 4px 16px}
+  .hero h2{font-size:28px;font-weight:600;letter-spacing:-.01em;margin:0}
+  .hero p{font-size:16px;color:var(--ink2);margin:6px 0 0}
+  .chap{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+  .chc{text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;display:flex;flex-direction:column;gap:4px;transition:.15s;font:inherit;color:inherit}
+  .chc:hover{border-color:var(--ink3)}
+  .chc.on{border-color:var(--mag);box-shadow:0 0 0 3px var(--mag-l)}
+  .chc .ico{font-size:22px}.chc b{font-size:15px}.chc span{font-size:12.5px;color:var(--ink2)}
+  .chc em{font-style:normal;font-size:12px;color:var(--mag);font-weight:600;margin-top:4px}
+  .chc.on em{visibility:hidden}
+  .tpanel{display:none}.tpanel.on{display:block}
+  .apanel{display:none}.apanel.on{display:block}
+  .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .asc{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left;cursor:pointer;font:inherit;color:inherit;transition:.15s}.asc:hover{border-color:var(--ink3)}
+  .asc.on{border-color:#0f9d58;box-shadow:0 0 0 3px #d3f1df}
+  .noeval{font-size:15px;font-weight:500;color:var(--ink3);display:inline-block;padding:14px 0 6px}
+  .evbar{display:flex;gap:10px;align-items:center;margin-top:10px}
+  .emo{width:34px;height:34px;border-radius:10px;background:#e8f7ee;display:grid;place-items:center;font-size:18px;flex:none}
+  .asc .big{font-size:40px;margin-top:6px}
+  .jn.aig{background:#0f9d58;font-size:11px}
+  .dv{display:grid;grid-template-columns:1fr 2px 1fr;align-items:center;height:16px}
+  .dv .dl{display:flex;justify-content:flex-end;align-items:center;gap:5px}.dv .dr{display:flex;align-items:center;gap:5px}
+  .dv i{display:block;height:13px}.dv .dl i{background:var(--teal)}.dv .dr i{background:var(--mag)}
+  .dv em{font-style:normal;font-size:11px;color:var(--ink2)}
+  .dv .dz{height:22px;background:var(--ink3)}
+  .dvh{display:flex;justify-content:space-between;font-size:11px;color:var(--ink3);padding:0 4px 2px}
+  .ctxs{display:flex;flex-wrap:wrap;gap:6px}.ctxs span{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12.5px}
+  .ctxs span b{color:var(--mag)}
+  .qbox{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-top:8px;font-size:13px}
+  .qk{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:#0b7a43;font-weight:700;margin-bottom:3px}
+  .qopts{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.qopts span{background:#f3f8f4;border-radius:999px;padding:2px 9px;font-size:12px}
+  .pblock{margin-top:10px}.pblock .pl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);margin-bottom:4px}
+  .tl{position:relative;display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:4px 0 14px}
+  .tlline{position:absolute;left:4%;right:4%;top:23px;height:3px;background:linear-gradient(90deg,var(--teal),var(--mag));border-radius:2px;opacity:.35}
+  .tls{grid-row:1;position:relative;background:none;border:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;font:inherit;color:inherit;padding:0 2px}
+  .tls .dot{width:34px;height:34px;border-radius:50%;background:#fff;border:2px solid var(--line2);display:grid;place-items:center;font-weight:700;font-size:13px;color:var(--ink2);margin-top:6px;transition:.15s}
+  .tls b{font-size:13.5px}
+  .tls .chips{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+  .tls .chips i{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink2);background:#fff}
+  .tls:hover .dot{transform:scale(1.08)}
+  .tls.on .dot{background:var(--mag);border-color:var(--mag);color:#fff;box-shadow:0 0 0 5px var(--mag-l)}
+  .tls.on .chips i{border-color:#c7d2fe;color:var(--mag);background:var(--mag-l)}
+  /* indigo = the process and the people in it; green = AI. Filled dot = the step on screen. */
+  .tls .dot{border-color:var(--mag);color:var(--mag);background:var(--mag-l)} .tls b{color:var(--mag)}
+  .tls.isai .dot{border-color:#0f9d58;color:#0f9d58;background:#e8f7ee}
+  .tls.isai b{color:#0b7a43}
+  .aib{font-size:10.5px;font-weight:700;color:#0b7a43;background:#e8f7ee;border-radius:999px;padding:1px 8px;letter-spacing:.02em}
+  .aib.none{visibility:hidden}
+  .tls.isai.on .dot{background:#0f9d58;border-color:#0f9d58;color:#fff;box-shadow:0 0 0 5px #d3f1df}
+  .tls.isai.on b{color:#0b7a43}
+  .tls.isai.on .chips i{border-color:#bfe8cf;color:#0b7a43;background:#e8f7ee}
+
+  .aibr{grid-column:2 / 5;grid-row:2;border:2px solid #0f9d58;border-top:0;border-radius:0 0 14px 14px;height:16px;position:relative;margin:2px 18px 18px}
+  .aibr span{position:absolute;left:50%;transform:translateX(-50%);top:8px;background:#fff;padding:0 10px;font-size:12px;font-weight:600;color:#0b7a43;white-space:nowrap}
+  .tlkey{display:flex;gap:16px;justify-content:flex-end;font-size:12px;color:var(--ink2);margin:-6px 4px 4px}
+  .tlkey i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+  .tlkey .k1{color:#0b7a43;font-weight:600}.tlkey .k1 i{background:#0f9d58}.tlkey .k2 i{background:#fff;border:2px solid var(--line2)}
+  #tlnext{position:fixed;right:28px;bottom:24px;z-index:15;display:none;padding:11px 18px;font-size:14px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18);min-width:250px}
+  body.trust #tlnext{display:block}
+  #p-trust{padding-bottom:84px}
+  #p-trust .jn{background:#0f9d58 !important;font-size:11px;letter-spacing:.02em}
+  
+  .mtag{font-size:10.5px;border:1px solid var(--line2);border-radius:999px;padding:1px 7px;color:var(--ink2);margin-left:6px;vertical-align:2px;font-weight:500}
+  .pk{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mag);font-weight:700}
+  .pk.isai{color:#0b7a43}
+  .ph{font-size:17px;font-weight:600;margin:4px 0 8px;line-height:1.35}
+  .two{display:grid;grid-template-columns:1fr 70px 1fr;gap:0;align-items:stretch}
+  .job{border:1px solid var(--line);border-radius:10px;padding:14px}
+  .jh{display:flex;gap:10px;align-items:center;margin-bottom:10px}.jh b{font-size:15px}
+  .jn{width:28px;height:28px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+  .job:last-child .jn{background:var(--mag)}
+  .seesrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .sees{background:#f3f8f4;border-radius:8px;padding:8px 10px;font-size:12.5px}.sees.no{background:#fbf0f0}
+  .sees .k{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--green);margin-bottom:3px}.sees.no .k{color:var(--red)}
+  .jout{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.jout span{font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--ink2)}
+  .mid{display:grid;place-items:center;position:relative}.mid::before{content:"";position:absolute;top:10%;bottom:10%;left:50%;border-left:2px dashed var(--line2)}
+  .midc{position:relative;background:#fff;border:1px solid var(--line2);border-radius:999px;font-size:10.5px;text-align:center;padding:6px 8px;color:var(--ink2);line-height:1.2}
+  .why{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px;font-size:12.5px;color:var(--ink2)}.why b{color:var(--ink)}
+  .plist div{font-size:13px;padding:7px 0;border-bottom:1px solid var(--line)}.plist div:last-child{border:0}
+  .redact{background:#fafafb;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0;min-height:150px}
+  .redact mark{background:var(--mag-l);color:var(--mag);border-radius:3px;padding:0 2px}
+  .rl2{padding:8px 8px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:8px;transition:.15s}
+  .rl2:hover{background:#fafafb}.rl2.sel{background:var(--mag-l);border-color:transparent}.rl2.dim{opacity:.5}
+  .rlh{display:flex;justify-content:space-between;font-size:12.5px}.rlh i{display:inline-block;width:12px;height:3px;margin-right:6px;vertical-align:3px}
+  .rlh .pass{color:var(--green);font-weight:600}
+  .rlq{font-size:12px;color:var(--ink2);margin:3px 0 4px 18px}
+  .rlc{display:flex;gap:5px;margin-left:18px}.rlc span{font-size:10.5px;border-radius:999px;padding:1px 7px}
+  .rlc .own{background:var(--mag-l);color:var(--mag);font-weight:600}.rlc .stp{border:1px solid var(--line);color:var(--ink2)}
+  .rel{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:center}
+  .rl{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:7px 0;border-bottom:1px solid var(--line);cursor:default}
+  .rl i{display:inline-block;width:12px;height:3px;margin-right:6px;vertical-align:3px}
+  .rl .pass{color:var(--green);font-weight:600}
+  .ctl{margin:10px 0 14px}.ctl label{display:flex;justify-content:space-between;font-size:13px}.ctl input{width:100%;accent-color:var(--mag)}
+  .hist{display:flex;align-items:flex-end;gap:2px;height:150px;position:relative;border-bottom:1px solid var(--line2)}
+  .hist i{flex:1;background:var(--bar);min-height:1px}.hist i.ok{background:var(--mag)}
+  .hist .tg{position:absolute;top:-6px;bottom:0;border-left:2px dashed var(--amberb)}
+  .hist .tg span{position:absolute;top:-4px;left:6px;font-size:11px;color:#b45309;font-weight:600;white-space:nowrap}
+  .hx{display:flex;justify-content:space-between;font-size:11px;color:var(--ink3);margin-top:4px}
+  .sw{display:grid;grid-template-columns:52px 1fr 52px 1fr 60px;gap:6px 8px;align-items:center;font-size:12px}
+  .sw .h{color:var(--ink3);font-size:11px}.sw .sel{font-weight:700}
+  .sw .bb{height:12px;background:var(--bar)}.sw .bb.mag{background:var(--mag)}
+  .tiles{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;margin-top:14px}
+  .tile{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .tile .v{font-size:30px;font-weight:300;letter-spacing:-.01em;line-height:1.1}
+  .tile .l{font-size:12px;color:var(--ink2);margin-top:4px}
+  .tile.win .v{color:var(--mag)} .tile.bad .v{color:var(--red)}
+  .cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+  .col{border:1px solid var(--line);border-radius:10px;padding:14px;position:relative}
+  .col .num{width:24px;height:24px;border-radius:50%;background:var(--mag);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700;margin-bottom:8px}
+  .col b{font-size:14px}.col .big2{font-size:34px;font-weight:300;margin:6px 0 2px;color:var(--ink)}
+  .col .l{font-size:12.5px;color:var(--ink2)}
+  .tech{margin-top:10px;font-size:11.5px;color:var(--ink3)}
+  .tech summary{cursor:pointer;list-style:none;color:var(--ink3)}
+  .tech summary::-webkit-details-marker{display:none}
+  .tech summary::before{content:"›";display:inline-block;width:12px;transition:.15s;font-size:14px;line-height:1}
+  .tech summary:hover{color:var(--ink2)}
+  .tech[open] summary::before{transform:rotate(90deg)}
+  .tech div{margin-top:6px;line-height:1.5}
+  .note{font-size:12px;color:var(--ink3);margin-top:10px}
+  .nd{display:grid;grid-template-columns:130px 1fr;gap:8px 14px;font-size:13px;margin-top:12px}
+  .nd .k{color:var(--ink3)}
+  .ai{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-top:10px}
+  .ai b{font-size:13.5px}.ai .tag{float:right;font-size:11px;color:var(--mag)}
+  .cmp{display:grid;grid-template-columns:1fr auto 1fr;gap:6px 10px;align-items:baseline;font-size:13px}
+  .cmp .a{color:var(--ink2);text-align:right}.cmp .arrow{color:var(--ink3)}.cmp .b{font-weight:600}
+  .cmp .k{grid-column:1/-1;font-size:12px;color:var(--ink3);margin-top:8px;text-transform:uppercase;letter-spacing:.05em}
+  /* live */
+  .live{display:grid;grid-template-columns:250px minmax(330px,390px) minmax(0,1fr);gap:12px;align-items:start}
+  .q{border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:7px;cursor:pointer;transition:.15s;position:relative}
+  .q:hover{border-color:var(--ink3)}
+  .q.sel{border-color:var(--mag);box-shadow:0 0 0 3px var(--mag-l)}
+  .q .t{font-weight:600;font-size:13px}
+  .q .badge{position:absolute;right:8px;top:8px;font-size:10.5px;padding:1px 7px;border-radius:999px}
+  .chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .chip.low{background:var(--green-l);color:var(--green)} .chip.medium{background:var(--amber-l);color:var(--amber)} .chip.high{background:var(--red-l);color:var(--red)}
+  .msg{background:#fafafb;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px;margin-top:6px}
+  .ok4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .ok4 .v{font-size:24px;font-weight:300}.ok4 .l{font-size:11.5px;color:var(--ink2)}
+  .d2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+  .gwrap{display:flex;flex-direction:column;align-items:center;cursor:zoom-in;user-select:none}
+  .gval{font-size:30px;font-weight:300;margin-top:-44px}
+  .hint{font-size:11px;color:var(--ink3);margin-top:6px}
+  .mini .row{display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center;font-size:12px;margin:5px 0}
+  .bar{height:8px;background:#efeff2;position:relative}
+  .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--bar)}
+  .bar.top i{background:var(--mag)}
+  .empty{color:var(--ink3);font-size:12.5px;padding:16px 0;text-align:center}
+  .slack{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .slack .hd{background:#4a154b;color:#fff;font-size:12px;padding:7px 10px;display:flex;justify-content:space-between}
+  .slack .bd{padding:10px 12px;font-size:13px;white-space:pre-wrap}
+  .slack .who{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+  .ava{width:26px;height:26px;border-radius:6px;background:var(--mag);display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px}
+  .lslink{color:var(--mag);font-weight:600;text-decoration:none;font-size:12.5px}.lslink:hover{text-decoration:underline}
+  .mention{background:#e8f5fa;color:#1264a3;font-weight:600;border-radius:4px;padding:0 4px;white-space:nowrap}
+  .mention.on-dark{background:rgba(255,255,255,.18);color:#fff;font-weight:500}
+  .slack .bd b{font-weight:700}
+  .slack .ft{display:flex;gap:6px;padding:0 12px 12px}
+  .slack .ft button{border:1px solid var(--line2);background:#fff;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+  .slack .ft .ok{background:#007a5a;color:#fff;border-color:#007a5a}
+  .log{font:11.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink2)}
+  .log span{color:var(--ink3)}
+  .fade{opacity:.35;transition:.3s}.fade.in{opacity:1}
+  table.t{width:100%;border-collapse:collapse;font-size:13px}
+  table.t td,table.t th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
+  table.t th{font-weight:500;color:var(--ink3);font-size:12px}
+  table.t td:first-child,table.t th:first-child{text-align:left}
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(20,20,24,.4);display:none;align-items:center;justify-content:center;z-index:9}
+  .modal.on{display:flex}
+  .sheet{background:#fff;border-radius:12px;width:min(860px,92vw);padding:18px 20px;max-height:88vh;overflow:auto}
+  .drv{display:grid;grid-template-columns:240px 1fr 64px;gap:10px;align-items:center;font-size:12.5px;margin:7px 0}
+  .drv .lab b{font-weight:600}.drv .lab span{color:var(--ink3)}
+  .axis{position:relative;height:16px}
+  .axis .mid{position:absolute;left:50%;top:-4px;bottom:-4px;width:1px;background:var(--ink3)}
+  .axis i{position:absolute;top:2px;height:12px}
+  .up{background:var(--mag)} .dn{background:var(--teal)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="mk"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div><div><b>ChangeSentry</b><span>Order-change risk guard</span></div></div>
+    <nav class="nav">
+      <button class="st on" data-p="value"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Value</button>
+      <button class="st" data-p="process"><svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10M6 8l5 8M18 8l-5 8"/></svg>Process flow</button>
+      <button class="st" data-p="live"><svg viewBox="0 0 24 24"><path d="M3 12h4l3 7 4-14 3 7h4"/></svg>Live orders</button>
+      <button class="st" data-p="pilot"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>90-day pilot</button>
+      <button class="st" data-p="trust"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg>Trust &amp; privacy</button>
+      <button class="st" data-p="model"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>AI assets</button>
+    </nav>
+    <div class="sidefoot"><div id="status"></div>Synthetic data · Keel &amp; Co. Manufacturing is a fictional company</div>
+  </aside>
+  <main>
+    <div class="top">
+      <h1 id="ptitle">Value<span id="psub"></span></h1>
+      <div class="topr"><span class="co">Keel &amp; Co. Manufacturing · last 12 months</span></div>
+    </div>
+    <div class="view">
+
+      <!-- VALUE -->
+      <section class="page on" id="p-value">
+        <div class="g4">
+          <div class="card"><div class="ct"><span>Written-off value <span class="tip" tabindex="0" data-tip="Invoices that were never paid and were written off, over the 12 months of Keel & Co. order data. This is the money ChangeSentry is aiming at.">i</span></span><span class="s">12 months, as-is</span></div><div class="big" id="k-wo">–</div><div class="sub" id="k-wo-s"></div></div>
+          <div class="card"><div class="ct"><span>Write-off reduction <span class="tip" tabindex="0" data-tip="Median result of 2,000 simulated 90-day pilots: the share of written-off value ChangeSentry stops when risky orders are reviewed before they ship. The range shows a typical bad pilot and a typical good one. See the 90-day Pilot tab.">i</span></span><span class="s" id="k-red-t">target −50%</span></div><div class="big mag" id="k-red">–</div><div class="sub" id="k-red-s">simulating the 90-day pilot…</div></div>
+          <div class="card"><div class="ct"><span>Order-desk labor <span class="tip" tabindex="0" data-tip="Hours spent checking changed orders. Today every change is re-checked by hand. With ChangeSentry only flagged orders are reviewed, and the likely cause and a drafted message are already there.">i</span></span><span class="s">review hours</span></div><div class="big" id="k-lab">–</div><div class="sub" id="k-lab-s"></div></div>
+          <div class="card"><div class="ct"><span>Orders sent to a person <span class="tip" tabindex="0" data-tip="Share of orders scored medium or high risk. Everything else is approved automatically in under a second.">i</span></span></div><div class="big" id="k-rev">–</div><div class="sub" id="k-rev-s"></div></div>
+        </div>
+        <div class="g2 mt">
+          <div class="card"><div class="ct"><span>↑ Written-off value by first order change <span class="tip" tabindex="0" data-tip="Written-off value grouped by the first change made to the order after it was entered. Quantity and price changes are where most changed-order losses come from.">i</span></span><span class="s">where the money leaks</span></div><div class="hb" id="ch-type"></div></div>
+          <div class="card">
+            <div class="ct"><span>↑ Where the write-offs sit <span class="tip" tabindex="0" data-tip="Black: share of orders in each risk band. Pink: share of written-off value in that band. A small slice of orders carries most of the loss, so reviewing only that slice is enough.">i</span></span><span class="s">by risk band</span></div>
+            <div class="leg"><span><i style="background:var(--bar)"></i>share of orders</span><span><i style="background:var(--mag)"></i>share of written-off value</span></div>
+            <div class="hb" id="ch-band" style="grid-template-columns:150px 1fr"></div>
+            <div class="sub" style="margin-top:12px" id="ch-band-s"></div>
+          </div>
+        </div>
+        <div class="card mt">
+          <div class="ct"><span>Live session <span class="tip" tabindex="0" data-tip="Running totals for the orders processed in this demo on the Live orders tab. Expected loss stopped = each flagged order's write-off risk × its value.">i</span></span><span class="s">orders ChangeSentry has processed in this demo</span></div>
+          <div class="session">
+            <div><div class="sv" id="s-n">0</div><div class="sl">orders screened</div></div>
+            <div><div class="sv" id="s-auto">0</div><div class="sl">auto-approved, no touch</div></div>
+            <div><div class="sv" id="s-rev">0</div><div class="sl">sent to a person</div></div>
+            <div><div class="sv" id="s-val">$0</div><div class="sl">order value screened</div></div>
+            <div><div class="sv" id="s-exp" style="color:var(--mag)">$0</div><div class="sl">expected loss stopped (risk × value)</div></div>
+            <div><button class="btn" onclick="tab('live')">Open Live orders ▸</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROCESS -->
+      <section class="page" id="p-process">
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px">
+          <div class="card">
+            <div class="ct"><span>Order lines, end to end <span class="s">· double-click any step</span></span>
+              <span class="seg"><button id="m-asis" class="on" onclick="setMode('asis')">As-is</button><button id="m-guard" class="g" onclick="setMode('guard')">With ChangeSentry</button></span>
+            </div>
+            <div class="graph" id="g-big" style="max-width:640px;margin:0 auto"></div>
+          </div>
+          <div>
+            <div class="card">
+              <div class="ct">As-is → With ChangeSentry <span class="s">12 months</span></div>
+              <div class="cmp" id="cmp"></div>
+            </div>
+            <div class="card mt tiny muted" style="line-height:1.6">
+              <b style="color:var(--ink)">95% of orders flow straight through. The 5% that carry the risk get a person, the reason and a drafted next step.</b>
+              <details class="tech"><summary>How to read this view</summary><div> Teal lines are order flow; line weight is volume. The magenta node is the new step: every created or changed order is scored for write-off risk. 95% pass straight through. The rest go to a person with the likely cause and a drafted message. The outcome feeds back into the model. Edge labels show volume, money and time between steps. Double-click any step for its numbers.</div></details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIVE -->
+      <section class="page" id="p-live">
+        <div class="live">
+          <div>
+            <div class="card">
+              <div class="ct">Incoming order changes <span class="s">ERP</span></div>
+              <div id="queue"></div>
+              <button class="btn" style="width:100%;margin-top:4px" id="runall">Process all ▸</button>
+            </div>
+            <div class="card mt">
+              <div class="ct">Customer messages <span class="s">unstructured</span></div>
+              <div id="msgs" class="tiny muted"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="ct">Process · this order <span class="s" id="g-live-s">click an order · double-click a step</span></div>
+            <div class="graph" id="g-live"></div>
+          </div>
+          <div>
+            <div class="card">
+              <div class="ct"><span id="o-title">Order impact</span><span id="o-chip"></span></div>
+              <div class="ok4">
+                <div><div class="v" id="o-val">–</div><div class="l">order value</div></div>
+                <div><div class="v" id="o-p">–</div><div class="l">write-off risk</div></div>
+                <div><div class="v" id="o-exp">–</div><div class="l">expected loss</div></div>
+                <div><div class="v" id="o-act" style="font-size:18px;padding-top:5px">–</div><div class="l">action taken</div></div>
+              </div>
+            </div>
+            <div class="d2 mt">
+              <div class="card fade" id="c-risk">
+                <div class="ct">Write-off risk <span class="s">logistic regression</span></div>
+                <div class="gwrap" id="gauge" title="Double-click for drivers">
+                  <svg width="210" height="122" viewBox="0 0 220 128">
+                    <path d="M20 115 A90 90 0 0 1 200 115" fill="none" stroke="#efeff2" stroke-width="16"/>
+                    <path id="garc" d="M20 115 A90 90 0 0 1 200 115" fill="none" stroke="#1e2547" stroke-width="16" stroke-dasharray="0 400"/>
+                  </svg>
+                  <div class="gval" id="gval">–</div>
+                  <div class="hint">Double-click for the drivers</div>
+                </div>
+                <div class="mini" id="topdrv" style="margin-top:8px"></div>
+              </div>
+              <div class="card fade" id="c-jev">
+                <div class="ct">Jev · likely cause <span class="s" id="jevsrc"></span></div>
+                <div id="jevbody"><div class="empty">Runs for medium and high risk</div></div>
+              </div>
+            </div>
+            <div class="card mt fade" id="c-draft">
+              <div class="ct">Human in the loop <span class="s" id="draftsrc"></span></div>
+              <div id="draftbody"><div class="empty">Waiting for an order…</div></div>
+            </div>
+            <div class="card mt"><div class="ct"><span>Agent trace</span><span class="s" id="tracesrc"></span></div><div class="log" id="log"><span>–</span></div>
+              <details class="tech"><summary>Session log</summary><div>Every run is appended to <code>data/runs.csv</code> with its LangSmith run ID and the reviewer's decision.
+                <div style="margin-top:8px"><button class="btn ghost" id="pushds" style="font-size:12px;padding:5px 10px">Push session to LangSmith dataset</button> <span id="pushmsg"></span></div></div></details></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PILOT -->
+      <section class="page" id="p-pilot">
+        <div style="display:grid;grid-template-columns:290px minmax(0,1fr);gap:12px;align-items:start">
+          <div class="card">
+            <div class="ct">Pilot assumptions <span class="s">90 days</span></div>
+            <div class="ctl"><label>Send to a person if risk ≥ <b id="v-thr"></b></label><input type="range" id="i-thr" min="1" max="20" step="1" value="5"><div class="tiny ink3" id="thr-hint">Each order gets a write-off risk score. Lower = more orders reviewed.</div></div>
+            <div class="ctl"><label>Reviewer catch rate <b id="v-catch"></b></label><input type="range" id="i-catch" min="40" max="95" step="5" value="80"><div class="tiny ink3">share of flagged write-offs a reviewer stops (uncertain: Beta)</div></div>
+            <div class="ctl"><label>Minutes per manual re-check today <b id="v-man"></b></label><input type="range" id="i-man" min="4" max="30" step="1" value="12"></div>
+            <div class="ctl"><label>Minutes per guided review <b id="v-rev"></b></label><input type="range" id="i-rev" min="2" max="15" step="1" value="5"><div class="tiny ink3">Jev cause + Claude draft are ready when it opens</div></div>
+            <button class="btn" style="width:100%;margin-top:8px" id="runpilot">Run 2,000 simulated pilots ▸</button>
+            <div class="tiny ink3" style="margin-top:10px;line-height:1.55">Each run draws ~90 days of orders the model never trained on, with uncertain volume, catch rate and handling times.</div>
+          </div>
+          <div>
+            <div class="g4 kp">
+              <div class="card ktile on" data-k="red"><div class="ct"><span>Write-off reduction <span class="tip" tabindex="0" data-tip="Median across 2,000 simulated 90-day pilots: the share of written-off value stopped because a person reviewed the order before it shipped.">i</span></span><span class="s">P50</span></div><div class="big mag" id="pl-red">–</div><div class="sub" id="pl-red-s"></div></div>
+              <div class="card ktile" data-k="hit"><div class="ct"><span>Chance of −50% <span class="tip" tabindex="0" data-tip="Share of the 2,000 simulated pilots that reach the target of cutting write-offs in half.">i</span></span></div><div class="big" id="pl-hit">–</div><div class="sub" id="pl-hit-s"></div></div>
+              <div class="card ktile" data-k="hrs"><div class="ct"><span>Order-desk hours <span class="tip" tabindex="0" data-tip="Hours spent checking changed orders over 90 days. Today: every change by hand. With ChangeSentry: only flagged orders, with the cause and a drafted message ready.">i</span></span><span class="s">P50</span></div><div class="big" id="pl-hrs">–</div><div class="sub" id="pl-hrs-s"></div></div>
+              <div class="card ktile" data-k="sav"><div class="ct"><span>Write-offs stopped <span class="tip" tabindex="0" data-tip="Dollar value of write-offs prevented in the 90 days (median), on Keel & Co.'s synthetic order data.">i</span></span><span class="s">P50</span></div><div class="big" id="pl-sav">–</div><div class="sub" id="pl-sav-s"></div></div>
+            </div>
+            <div class="card mt">
+              <div class="ct"><span id="pl-head"></span><span class="s">hover the bars to browse · click a tile above to switch</span></div>
+              <div style="font-size:14px;font-weight:600;margin:-2px 0 12px" id="pl-take"></div>
+              <div class="g2" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px">
+                <div><div class="tiny ink3" style="margin-bottom:6px" id="pl-hist-t"></div><div id="pl-hist"></div></div>
+                <div><div class="tiny ink3" style="margin-bottom:6px" id="pl-sweep-t"></div><div id="pl-sweep"></div></div>
+              </div>
+            </div>
+            <div class="card mt tiny muted" style="line-height:1.65" id="pl-note"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TRUST -->
+      <section class="page" id="p-trust">
+        <div class="hero">
+          <h2>We care about your trust and privacy.</h2>
+          <p>This is how we build it into our use of AI, step by step through the process.</p>
+        </div>
+        <div class="tl">
+          <div class="tlline"></div>
+          <button class="tls on" data-tp="tp-1"><span class="dot">1</span><b>Order arrives</b><span class="chips"><i>🔒 names → placeholders</i></span></button>
+          <button class="tls isai" data-tp="tp-2"><span class="dot">2</span><b>Risk ML model scores</b><span class="chips"><i>🏠 in-house</i><i>every order</i></span></button>
+          <button class="tls isai" data-tp="tp-3"><span class="dot">3</span><b>Jev explains why</b><span class="chips"><i>🙈 blind to score</i><i>5% only</i></span></button>
+          <button class="tls isai" data-tp="tp-4"><span class="dot">4</span><b>AI drafts the alert</b><span class="chips"><i>🔁 names in-house</i></span></button>
+          <button class="tls" data-tp="tp-5"><span class="dot">5</span><b>A person approves</b><span class="chips"><i>✋ nothing auto-sent</i><i>audit trail</i></span></button>
+          <button class="tls" data-tp="tp-6"><span class="dot">6</span><b>Learn &amp; monitor</b><span class="chips"><i>📈 pass bars</i><i>fallback to people</i></span></button>
+        </div>
+
+        <div class="tpanel on" id="tp-1">
+          <div class="g2" style="grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)">
+            <div class="card"><div class="pk">Step 1 · Order arrives</div><div class="ph">Personal details are swapped out before any AI sees the order.</div>
+              <div class="plist">
+                <div><b>Names become placeholders.</b> Customer, sales rep, email addresses and phone numbers.</div>
+                <div><b>The real names stay in a lookup inside Keel & Co.</b> They never go to a model or a log.</div>
+                <div><b>Meaning is kept.</b> “Project pushed to Q3” still reads the same.</div>
+              </div></div>
+            <div class="card"><div class="ct"><span>What the AI receives</span><span class="seg"><button id="r1-o" onclick="showRedact('o','1')">Original email</button><button id="r1-a" class="on" onclick="showRedact('a','1')">What AI sees</button></span></div>
+              <pre class="redact" id="redact1"></pre><div class="tiny ink3" style="margin-top:6px" id="redact1-note"></div></div>
+          </div>
+        </div>
+
+        <div class="tpanel" id="tp-2">
+          <div class="g2" style="grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)">
+            <div class="card"><div class="pk isai">Step 2 · Risk ML model scores</div><div class="ph">A small machine-learning model inside Keel & Co. asks one question: “Is this order likely to be written off?”</div>
+              <div class="plist">
+                <div><b>Every order, in under 10 ms.</b> No data leaves Keel & Co. for this step.</div>
+                <div><b>95% stop here.</b> Low-risk orders are approved instantly; nothing else happens to them.</div>
+                <div><b>No credit data.</b> Credit limits and payment terms are left out on purpose.</div>
+              </div></div>
+            <div class="card"><div class="job" style="border:0;padding:0">
+              <div class="jh"><span class="jn">AI</span><div><b>Risk ML model</b> <span class="mtag">machine learning · in-house</span><div class="tiny muted">“Is this order likely to be written off?”</div></div></div>
+              <div class="seesrow"><div class="sees"><div class="k">Sees</div>order size and price · customer's payment history · what changed and how close to shipping</div>
+              <div class="sees no"><div class="k">Never sees</div>emails · names · anything a customer wrote</div></div>
+              <div class="jout"><span>Every order</span><span>Risk % + top reasons</span><span>runs inside Keel & Co.</span></div></div>
+              <details class="tech"><summary>How it works</summary><div>Logistic regression on structured ERP fields, scored locally. Reasons are each feature's contribution against a typical unchanged order.</div></details></div>
+          </div>
+        </div>
+
+        <div class="tpanel" id="tp-3">
+          <div class="g2" style="grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)">
+            <div class="card"><div class="pk isai">Step 3 · Jev explains why</div><div class="ph">Only for the ~5% flagged. Jev, a second AI, reads the customer's own words and answers: “Why did this order change?”</div>
+              <div class="plist">
+                <div><b>🙈 Blind to the score.</b> Jev never sees the risk % or its reasons, so it can't just agree with it.</div>
+                <div><b>🎯 Independent opinions.</b> When the numbers and the customer's words agree, the alert is worth acting on.</div>
+                <div><b>📋 A typed answer, never free text.</b> One of four causes, plus “payment at risk?” yes/no. It can't make things up.</div>
+              </div></div>
+            <div class="card"><div class="job" style="border:0;padding:0">
+              <div class="jh"><span class="jn">AI</span><div><b>Jev</b> <span class="mtag">AI model · TypeSafe</span><div class="tiny muted">“Why did this order change?”</div></div></div>
+              <div class="seesrow"><div class="sees"><div class="k">Sees</div>the change · the customer's emails, with names and addresses as placeholders</div>
+              <div class="sees no"><div class="k">Never sees</div>the risk score · its reasons · payment history · order value</div></div>
+              <div class="jout"><span>Only the ~5% flagged</span><span>Cause + “payment at risk?”</span><span>probabilities, not prose</span></div></div>
+              <details class="tech"><summary>How it works</summary><div>TypeSafe Jev (System One, <code>jev-1.14.0</code>): one <i>choice</i> question over four causes and one yes/no <i>noul</i> question. Traced in LangSmith with exactly the text it received.</div></details></div>
+          </div>
+        </div>
+
+        <div class="tpanel" id="tp-4">
+          <div class="g2" style="grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)">
+            <div class="card"><div class="pk isai">Step 4 · AI drafts the alert</div><div class="ph">A drafting AI writes the alert using placeholders. Keel & Co. fills in the real names, in-house, just before a person reads it.</div>
+              <div class="plist">
+                <div><b>The AI never learns who's involved.</b> It writes “[REP_NAME]”, not “James”.</div>
+                <div><b>Names come back on Keel & Co.'s side.</b> The reviewer sees a normal message.</div>
+                <div><b>Short and specific.</b> TL;DR, cause, money at stake, one ask, one deadline.</div>
+              </div></div>
+            <div>
+            <div class="card"><div class="job" style="border:0;padding:0">
+              <div class="jh"><span class="jn">AI</span><div><b>Drafting AI model</b> <span class="mtag" id="draft-model-tag">large language model</span><div class="tiny muted">“Write a short, clear alert for the person who must act.”</div></div></div>
+              <div class="seesrow"><div class="sees"><div class="k">Sees</div>the change · risk % and top reasons · Jev's cause · placeholders for every name</div>
+              <div class="sees no"><div class="k">Never sees</div>real names · email addresses · the customer's raw emails</div></div>
+              <div class="jout"><span>Only the ~5% flagged</span><span>Draft alert, never sent by itself</span><span>quality checked in LangSmith</span></div></div>
+              <details class="tech"><summary>How it works</summary><div>Uses OpenAI or Claude (whichever key is configured), told to copy placeholders exactly and follow a fixed Smart Brevity format. A second model grades every draft on four criteria in the evals. If the AI fails, a fixed template writes the alert instead.</div></details></div>
+            <div class="card mt"><div class="ct"><span>The same alert, twice</span><span class="seg"><button id="r4-d" class="on" onclick="showRedact('d','4')">What AI wrote</button><button id="r4-h" onclick="showRedact('h','4')">What the reviewer sees</button></span></div>
+              <pre class="redact" id="redact4"></pre><div class="tiny ink3" style="margin-top:6px" id="redact4-note"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tpanel" id="tp-5">
+          <div class="card"><div class="pk">Step 5 · A person approves</div><div class="ph">AI recommends. People decide. Nothing goes to a customer or to Finance without a click.</div>
+            <div class="tiles" style="margin-top:8px">
+              <div class="tile win"><div class="v">0</div><div class="l">messages sent without a person's approval</div></div>
+              <div class="tile"><div class="v">3 choices</div><div class="l">Approve · Edit · Hold, every alert</div></div>
+              <div class="tile"><div class="v">100%</div><div class="l">of decisions traceable: what each AI saw, what it said, who approved</div></div>
+            </div>
+            <details class="tech"><summary>To confirm with vendors before the pilot</summary><div>No training on Keel & Co. data · retention period · data region · SOC 2 report. LangSmith traces can be masked or self-hosted if Keel & Co. prefers traces stay in-house.</div></details></div>
+        </div>
+
+        <div class="tpanel" id="tp-6">
+        <div class="card">
+          <div class="ct"><span>📈 Reliability through the pilot <span class="tip" tabindex="0" data-tip="Illustrative: simulated weekly results showing what we'll track and the bar each metric must clear. Replaced by real pilot data from week 1.">i</span></span><span style="display:flex;gap:10px;align-items:center"><span class="s">illustrative · simulated 12-week pilot</span><span class="seg"><button id="rm-line" class="on" onclick="relMode('line')">Line</button><button id="rm-bar" onclick="relMode('bar')">Bars</button></span></span></div>
+          <div style="font-size:14px;font-weight:600;margin:-2px 0 10px">Every metric has a pass bar. If one drops below it, ChangeSentry falls back to people-only review for that step.</div>
+          <div class="rel">
+            <div id="relchart"></div>
+            <div id="rellegend"></div>
+          </div>
+          <details class="tech"><summary>Where the numbers come from</summary><div>Each line belongs to one model and one step, so a dip points straight at what to fix. Reviewers' Approve / Edit / Hold clicks and their cause confirmations are the ground truth; they're logged on each LangSmith trace. Weekly numbers here are simulated to show the read-out format; the pilot replaces them with real data and the Model &amp; Evals checks re-run on every change.</div></details>
+        </div>
+        </div>
+      </section>
+
+      <!-- AI ASSETS -->
+      <section class="page" id="p-model">
+        <div class="hero">
+          <p style="margin-top:0">Three AI models: what each one is asked, what it sees, and how well it performs.</p>
+          <div class="evbar"><button class="btn ghost" id="runev" onclick="runEvals()">Run evals now</button><span id="evmsg" class="tiny muted"></span></div>
+        </div>
+        <div class="g3 ass">
+          <button class="card asc on" data-a="ml"><div class="jh"><span class="emo">📊</span><div><b>Risk ML model</b><div class="tiny muted">Is this order risky?</div></div></div><div class="big" id="as-ml">–</div><div class="sub">ranking accuracy (AUC) on orders it never saw · 0.5 = coin flip, 1 = perfect</div></button>
+          <button class="card asc" data-a="jev"><div class="jh"><span class="emo">🔎</span><div><b>Jev</b><div class="tiny muted">Why did it change?</div></div></div><div class="big" id="as-jev"><span class="noeval">Not measured yet</span></div><div class="sub" id="as-jev-s">causes called correctly</div></button>
+          <button class="card asc" data-a="draft"><div class="jh"><span class="emo">✍️</span><div><b>Drafting AI model</b><div class="tiny muted">Write the alert</div></div></div><div class="big" id="as-draft"><span class="noeval">Not measured yet</span></div><div class="sub" id="as-draft-s">draft quality, 0–1</div></button>
+        </div>
+
+        <div class="apanel on" id="ap-ml">
+          <div class="g2 mt" style="grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)">
+            <div class="card">
+              <div class="ct"><span>What drives the risk score <span class="tip" tabindex="0" data-tip="Average influence of each input on the score, across held-out orders. Hover a bar for detail.">i</span></span><span class="s">average push, held-out orders</span></div>
+              <div class="hb" id="imp" style="grid-template-columns:210px 1fr"></div>
+              <div class="tiny ink3" style="margin-top:8px">Average push across held-out orders. Most features push both ways depending on the order: e.g. quantity changes push risk up, Incoterms changes pull it down.</div>
+            </div>
+            <div>
+              <div class="card"><div class="ct"><span>Which changes raise the odds</span><span class="s">vs an unchanged order</span></div><div id="ctx" class="ctxs"></div></div>
+              <div class="card mt"><div class="ct">Risk bands <span class="s">held-out orders</span></div><table class="t" id="bandtbl"></table></div>
+            </div>
+          </div>
+          <div class="card mt tiny muted"><b style="color:var(--ink)">Bottom line: change type and the customer's payment history do most of the work.</b> That matches what Finance already suspects, which is why the score is easy to trust.
+            <details class="tech"><summary>How it works</summary><div>Logistic regression on 12 structured ERP fields (no credit data, no text), trained on <span class="nitems"></span> order lines and tested on 25% held out. Influence = mean |coefficient × (order − typical unchanged order)|. <span id="e-auc-s"></span></div></details></div>
+        </div>
+
+        <div class="apanel" id="ap-jev">
+          <div class="g2 mt" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+            <div class="card">
+              <div class="ct"><span>What Jev is asked</span><button class="btn ghost" style="font-size:12px;padding:5px 10px" onclick="showPrompt('jev')">View full prompt ›</button></div>
+              <div class="qbox"><div class="qk">Question 1 · choice</div><b>What most likely caused this order change?</b>
+                <div class="qopts"><span>Demand change</span><span>Pricing / terms dispute</span><span>Order-entry error</span><span>Supply / delivery issue</span></div></div>
+              <div class="qbox"><div class="qk">Question 2 · yes / no</div><b>The customer may refuse or short-pay the invoice.</b><div class="tiny muted" style="margin-top:4px">Answer is a probability, e.g. 62%.</div></div>
+            </div>
+            <div class="card">
+              <div class="ct">How Jev performs</div>
+              <div class="tiles" style="margin-top:0">
+                <div class="tile win"><div class="v" id="jv-acc"><span class="noeval">Not measured yet</span></div><div class="l" id="jv-acc-s">causes called correctly</div></div>
+                <div class="tile"><div class="v">0.2 s</div><div class="l">per order, live</div></div>
+              </div>
+              <div class="tiles"><div class="tile"><div class="v">5%</div><div class="l">of orders: only flagged ones</div></div><div class="tile"><div class="v">0</div><div class="l">free-text answers: typed only</div></div></div>
+              <details class="tech"><summary>How it works</summary><div>TypeSafe System One. The request has a <i>state</i> (the change plus the customer's emails, names as placeholders) and typed <i>questions</i>. Jev returns probabilities over the allowed answers only. Accuracy is from the labelled messages in the LangSmith eval “jev-cause-accuracy”.</div></details>
+            </div>
+          </div>
+        </div>
+
+        <div class="apanel" id="ap-draft">
+          <div class="g2 mt" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+            <div class="card">
+              <div class="ct"><span>What the drafting AI is told</span><button class="btn ghost" style="font-size:12px;padding:5px 10px" onclick="showPrompt('draft')">View full prompt ›</button></div>
+              <div class="plist">
+                <div><b>Format.</b> TL;DR first, then short bullets: what changed, why risky, likely cause, ask, deadline.</div>
+                <div><b>Names.</b> Placeholders only; copy them exactly, never invent names.</div>
+                <div><b>Decided by Keel & Co., not the AI.</b> Who receives it, what they must do, and by when. The AI only words it.</div>
+                <div><b>Length.</b> Under 90 words, no filler.</div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="ct">How the drafts perform</div>
+              <div class="tiles" style="margin-top:0">
+                <div class="tile win"><div class="v" id="dr-q"><span class="noeval">Not measured yet</span></div><div class="l" id="dr-q-s">quality score, graded by a second AI</div></div>
+                <div class="tile"><div class="v" id="dr-model" style="font-size:20px;padding-top:6px">–</div><div class="l">model in use</div></div>
+              </div>
+              <details class="tech"><summary>How drafts are graded</summary><div><pre class="redact" id="rubric" style="min-height:0"></pre></div></details>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="ftip"></div>
+<button id="tlnext" class="btn" onclick="tlNext()"></button>
+<div class="modal" id="modal">
+  <div class="sheet">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div><b id="m-title">Risk drivers</b><div class="tiny muted" id="m-sub"></div></div>
+      <button class="btn ghost" onclick="closeModal()">Close</button>
+    </div>
+    <div class="leg" id="m-leg" style="margin-top:10px"><span><i class="up"></i>pushes risk up</span><span><i class="dn"></i>pulls risk down</span><span class="ink3">vs. a typical unchanged order (log-odds)</span></div>
+    <div id="m-body"></div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let META = null, SEL = null, LAST = null, BUSY = false, MODE = "asis";
+const SESSION = {n:0, auto:0, rev:0, val:0, exp:0, seen:new Set()};
+const pct = (v,d=1) => (v*100).toFixed(d)+"%";
+const money = v => v>=1e7 ? "$"+(v/1e6).toFixed(1)+"M" : v>=1e6 ? "$"+(v/1e6).toFixed(2)+"M" : v>=1e3 ? "$"+Math.round(v/1e3)+"K" : "$"+Math.round(v);
+const kfmt = v => v>=1000 ? (v/1000).toFixed(1)+"K" : String(Math.round(v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const CAUSE = {demand_change:"Demand change", pricing_terms:"Pricing / terms dispute", entry_error:"Order-entry error", supply_delivery:"Supply / delivery issue"};
+const CHG = {none:"No change", quantity:"Quantity change", price:"Price change", material:"Material change", delivery_date:"Delivery-date change",
+  route:"Route change", plant:"Plant change", shipping_condition:"Shipping-condition change", incoterms:"Incoterms change"};
+const ACTION = {auto_approve:"Auto-approved", draft_confirm:"Confirm with customer", hold_and_escalate:"Held + escalated"};
+
+/* ---------- tabs ---------- */
+// Deep links: /#pilot, /#live, /#trust, /#process, /#model, /#value
+function openFromHash(){ const h = location.hash.replace("#",""); if (document.querySelector(`.st[data-p="${h}"]`)) tab(h); }
+const PT = {value:["Value","What risky order changes cost, and what catching them is worth"], process:["Process flow","As-is vs. with ChangeSentry · double-click any step"],
+  live:["Live orders","Click an incoming change and watch the agent handle it"], pilot:["90-day pilot","2,000 simulated pilots: chance of the target, labor, money"],
+  trust:["Trust & privacy","How trust and privacy are built into each step"], model:["AI assets","The three models: what each is asked and how it performs"]};
+function tab(p){
+  if (PT[p]){ $("#ptitle").firstChild.textContent = PT[p][0]; $("#psub").textContent = PT[p][1]; }
+  document.querySelectorAll(".st").forEach(b => b.classList.toggle("on", b.dataset.p===p));
+  document.querySelectorAll(".page").forEach(s => s.classList.toggle("on", s.id==="p-"+p));
+  document.body.classList.toggle("trust", p==="trust"); if (p==="trust") tlNextLabel();
+  if (p==="process" && META) drawGraph($("#g-big"), MODE, {big:true});  // labels need a visible SVG to measure
+}
+document.querySelectorAll(".st").forEach(b => b.addEventListener("click", () => tab(b.dataset.p)));
+
+/* ---------- numbers ---------- */
+function F(){
+  const m = META.metrics, d = META.company, N = d.items;
+  const wo = d.writeoff_value, caught = m.writeoff_value_caught;
+  return {
+    N, changed: Math.round(N*m.changed_share),
+    low: Math.round(N*m.band_share.low), med: Math.round(N*m.band_share.medium), high: Math.round(N*m.band_share.high),
+    rev: Math.round(N*m.reviewed_share), wo, reach: wo*caught, resid: wo*(1-caught), caught,
+    woN: m.writeoffs_total, woNres: Math.round(m.writeoffs_total*(1-m.writeoffs_caught)),
+  };
+}
+
+async function init(){
+  META = await (await fetch("/api/meta")).json();
+  const st = META.status;
+  $("#status").innerHTML = [["Jev", st.jev], ["Drafts", st.drafts], ["LangSmith", st.langsmith]]
+    .map(([k,v]) => `<span class="pill ${["live","tracing","claude","openai"].includes(v)?"ok":""}">${k}: ${v}</span>`).join(" ");
+  const f = F(), m = META.metrics, d = META.company;
+  // KPIs
+  $("#k-wo").textContent = money(f.wo);
+  $("#k-wo-s").textContent = `${pct(f.wo/d.order_value,1)} of ${money(d.order_value)} in orders`;
+  $("#k-rev").textContent = pct(m.reviewed_share,0);
+  $("#k-rev-s").textContent = `≈ ${f.rev.toLocaleString()} of ${f.N.toLocaleString()} orders; the rest auto-approve`;
+  // write-off value by change type
+  const bc = m.by_change, tot = Object.values(bc).reduce((a,b)=>a+b.wo_value,0);
+  const rows = Object.entries(bc).map(([k,v]) => [k, v.wo_value/tot*f.wo, v]).sort((a,b)=>b[1]-a[1]);
+  const mx = rows[0][1];
+  const tipT = (k,v,r) => `<b>${CHG[k]||k}</b><br>${money(v)} written off · ${pct(v/f.wo,0)} of all write-offs<br>${Math.round(r.count).toLocaleString()} order lines · ${Math.round(r.writeoffs)} written off (${pct(r.writeoffs/Math.max(1,r.count),1)})`;
+  $("#ch-type").innerHTML = rows.map(([k,v,r]) => `<div class="l" data-t="${tipT(k,v,r)}">${CHG[k]||k}</div><div class="b" data-t="${tipT(k,v,r)}"><i style="width:${Math.max(.3,85*v/mx)}%"></i><em>${v<500?"$0":money(v)}</em></div>`).join("");
+  // band chart
+  const share = {Low: [m.band_share.low, 1-f.caught], "Medium + High": [m.reviewed_share, f.caught]};
+  const bandTip = {Low: `<b>Low risk (&lt; 5%)</b><br>${f.low.toLocaleString()} orders · auto-approved<br>write-off rate ${pct(m.band_writeoff_rate.low)}<br>${money(f.wo*(1-f.caught))} of written-off value`,
+    "Medium + High": `<b>Medium + high risk (≥ 5%)</b><br>${f.rev.toLocaleString()} orders · sent to a person<br>write-off rate ${pct(m.band_writeoff_rate.medium)} medium · ${pct(m.band_writeoff_rate.high)} high<br>${money(f.wo*f.caught)} of written-off value`};
+  $("#ch-band").innerHTML = Object.entries(share).map(([k,[o,w]]) =>
+    `<div class="l" data-t="${bandTip[k]}">${k}</div><div class="b" data-t="${bandTip[k]}"><i style="width:${85*o}%"></i><em>${pct(o,0)} of orders</em></div>
+     <div class="l"></div><div class="b" data-t="${bandTip[k]}"><i class="mag" style="width:${85*w}%"></i><em>${pct(w,0)} of $ lost</em></div>`).join("");
+  $("#ch-band-s").innerHTML = `<b>${pct(m.reviewed_share,0)} of orders hold ${pct(f.caught,0)} of the written-off value.</b> Review those, auto-approve the rest.`;
+  // process
+  drawGraph($("#g-big"), MODE, {big:true}); renderCmp();
+  drawGraph($("#g-live"), "guard", {});
+  // model tab
+  $("#as-ml").textContent = m.auc.toFixed(2);
+  $("#e-auc-s").textContent = `${m.test_items.toLocaleString()} held-out orders · base write-off rate ${pct(m.base_rate)}`;
+  $("#bandtbl").innerHTML = `<tr><th>Band</th><th>Threshold</th><th>Share of orders</th><th>Write-off rate</th></tr>` +
+    [["Low","< 5%","low"],["Medium","5–20%","medium"],["High","≥ 20%","high"]].map(([n,t,k]) =>
+      `<tr><td><span class="chip ${k}">${n}</span></td><td>${t}</td><td>${pct(m.band_share[k])}</td><td>${pct(m.band_writeoff_rate[k])}</td></tr>`).join("");
+  fillEvals(META.evals);
+  document.querySelectorAll(".nitems").forEach(e => e.textContent = META.company.items.toLocaleString());
+  renderAssets();
+  if ($("#e-proj")) $("#e-proj").innerHTML = st.langsmith==="tracing" ? `<b style="color:var(--ink)">LangSmith project:</b> ${esc(st.project)}` : `LangSmith tracing is off (no key).`;
+  renderQueue();
+  tab("value"); openFromHash(); window.addEventListener("hashchange", openFromHash);
+  pilotLabels(); runPilot(); showRedact('a','1'); showRedact('d','4'); relChart();
+  $("#draft-model-tag").textContent = {openai:"OpenAI GPT · large language model", claude:"Anthropic Claude · large language model"}[st.drafts] || "large language model (template fallback now)";
+}
+
+/* ---------- process graph ---------- */
+// Layout in a 460 x 660 box. Counts are 12-month volumes.
+function graphSpec(mode){
+  const f = F(), g = mode==="guard";
+  const N = {
+    start:   {x:230,y:26, label:"Order lines", c:`${kfmt(f.N)} objects`, kind:"start"},
+    receive: {x:230,y:84, label:"Order received", c:`${kfmt(f.N)} times`},
+    change:  {x:395,y:140, label:"Order changed", c:`${kfmt(f.changed)} times · ${pct(META.metrics.changed_share,0)}`},
+    confirm: {x:230,y:g?352:220, label:"Order confirmed", c:`${kfmt(f.N*0.95)} times`},
+    ship:    {x:230,y:g?418:290, label:"Goods shipped", c:`${kfmt(f.N*0.93)} times`},
+    invoice: {x:230,y:g?484:360, label:"Invoice sent", c:`${kfmt(f.N*0.90)} times`},
+    clear:   {x:150,y:g?566:440, label:"Invoice paid", c:`${kfmt(f.N*0.87)} · 21 d to pay`},
+    writeoff:{x:320,y:g?566:440, label:"Written off", c: g?`${money(projWO())} · was ${money(f.wo)}`:`${f.woN} items · ${money(f.wo)}`, kind:"bad"},
+  };
+  if (g){
+    Object.assign(N, {
+      guard: {x:230,y:196, label:"ChangeSentry", c:"score · Jev · AI draft", kind:"guard"},
+      auto:  {x:95, y:274, label:"Auto-approve", c:`${kfmt(f.low)} · ${pct(f.low/f.N,0)}`},
+      conf:  {x:235,y:274, label:"Confirm w/ customer", c:`${kfmt(f.med)} · ${pct(f.med/f.N,0)}`},
+      hold:  {x:375,y:274, label:"Hold + escalate", c:`${kfmt(f.high)} · ${pct(f.high/f.N,0)}`},
+      learn: {x:80, y:418, label:"Learn", c:"outcome → label", kind:"guard"},
+    });
+  }
+  const E = [["start","receive",f.N],["receive","change",f.changed]];
+  if (g){
+    E.push(["receive","guard",f.N-f.changed],["change","guard",f.changed],
+      ["guard","auto",f.low],["guard","conf",f.med],["guard","hold",f.high],
+      ["auto","confirm",f.low],["conf","confirm",f.med],["hold","confirm",f.high*0.6]);
+  } else {
+    E.push(["receive","confirm",f.N-f.changed],["change","confirm",f.changed]);
+  }
+  E.push(["confirm","ship",f.N*0.9],["ship","invoice",f.N*0.87],["invoice","clear",f.N*0.87],["invoice","writeoff", g?f.N*0.02:f.N*0.05]);
+  if (g) E.push(["clear","learn",0,"dash"],["learn","guard",0,"dash"]);
+  const L = g ? {"receive>guard":"16 h","confirm>ship":"2 d","ship>invoice":"1 d"}
+              : {"receive>confirm":"16 h","confirm>ship":"2 d","ship>invoice":"1 d","change>confirm":"+6 d"};
+  return {N, E, L, H: g?610:480};
+}
+function projWO(){ const f = F(); return PILOT ? f.wo*(1-PILOT.run.reduction[1]) : f.resid; }
+
+// Orthogonal polyline with rounded corners.
+function rpath(pts, r=9){
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i=1;i<pts.length-1;i++){
+    const [x0,y0]=pts[i-1], [x1,y1]=pts[i], [x2,y2]=pts[i+1];
+    const l1 = Math.hypot(x1-x0,y1-y0), l2 = Math.hypot(x2-x1,y2-y1), rr = Math.min(r, l1/2, l2/2);
+    const ax = x1-(x1-x0)/l1*rr, ay = y1-(y1-y0)/l1*rr, bx = x1+(x2-x1)/l2*rr, by = y1+(y2-y1)/l2*rr;
+    d += ` L${ax} ${ay} Q${x1} ${y1} ${bx} ${by}`;
+  }
+  const z = pts[pts.length-1]; return d + ` L${z[0]} ${z[1]}`;
+}
+function edgePath(a, b){
+  const ya = a.y+13, yb = b.y-13;
+  if (Math.abs(a.x-b.x) < 2) return rpath([[a.x,ya],[b.x,yb]]);
+  const my = (ya+yb)/2;
+  return rpath([[a.x,ya],[a.x,my],[b.x,my],[b.x,yb]]);
+}
+
+function drawGraph(el, mode, opt){
+  const {N, E, L, H} = graphSpec(mode), f = F(), tot = f.N, g = mode==="guard";
+  const w = v => v<=0 ? 1.2 : 1.5 + 4.5*Math.sqrt(v/tot);
+  const wo = g ? projWO() : f.wo;
+  const VAL = {"invoice>clear": money(META.company.paid_value), "invoice>writeoff": money(wo)};
+  let s = `<svg viewBox="0 0 470 ${H}" xmlns="http://www.w3.org/2000/svg">`;
+  for (const [a,b,v,k] of E){
+    let d;
+    if (a==="clear" && b==="learn") d = rpath([[N.clear.x-40,N.clear.y-13],[N.clear.x-40,N.learn.y+40],[N.learn.x,N.learn.y+40],[N.learn.x,N.learn.y+13]]);
+    else if (a==="learn" && b==="guard") d = rpath([[N.learn.x-59,N.learn.y],[14,N.learn.y],[14,N.guard.y],[N.guard.x-70,N.guard.y]]);
+    else if (a==="receive" && b==="change") d = rpath([[N.receive.x+59,N.receive.y],[N.change.x,N.receive.y],[N.change.x,N.change.y-13]]);
+    else if (a==="change" && b==="guard") d = rpath([[N.change.x,N.change.y+13],[N.change.x,N.guard.y],[N.guard.x+70,N.guard.y]]);
+    else if (a==="change" && b==="confirm") d = rpath([[N.change.x,N.change.y+13],[N.change.x,N.confirm.y],[N.confirm.x+59,N.confirm.y]]);
+    else d = edgePath(N[a], N[b]);
+    const cls = k==="dash" ? "ge dash" : (["guard","auto","conf","hold"].includes(a)||b==="guard") ? "ge mag" : "ge";
+    const key = `${a}>${b}`;
+    const lab = k==="dash" ? "" : [VAL[key] || (v>=50 ? kfmt(v) : ""), L[key] ? "⏱ "+L[key] : ""].filter(Boolean).join(" · ");
+    s += `<path class="${cls}" data-e="${key}" data-lab="${esc(lab)}" d="${d}" stroke-width="${k==="dash"?1.2:w(v)}" ${b==="writeoff"?'style="stroke:var(--red)"':''}/>`;
+  }
+  for (const [id,n] of Object.entries(N)){
+    if (n.kind==="start"){
+      s += `<g class="gn" data-n="${id}"><circle class="dot0" cx="${n.x}" cy="${n.y}" r="6"/><text class="t" x="${n.x+12}" y="${n.y-1}">${n.label}</text><text class="c" x="${n.x+12}" y="${n.y+11}">${n.c}</text></g>`;
+      continue;
+    }
+    const bw = id==="guard" ? 140 : 118;
+    s += `<g class="gn ${n.kind||""}" data-n="${id}">
+      <rect class="ring" x="${n.x-bw/2-4}" y="${n.y-17}" width="${bw+8}" height="34" rx="7"/>
+      <rect x="${n.x-bw/2}" y="${n.y-13}" width="${bw}" height="26" rx="5"/>
+      <text class="t" x="${n.x-bw/2+7}" y="${n.y-1.5}">${n.label}</text>
+      <text class="c" x="${n.x-bw/2+7}" y="${n.y+9}">${n.c}</text></g>`;
+  }
+  s += `<circle class="tok" r="0" cx="0" cy="0"/></svg>`;
+  el.innerHTML = s;
+  // Edge labels (volume, value, throughput time) at each edge's midpoint.
+  const svg = el.querySelector("svg"), first = svg.querySelector(".gn");
+  svg.querySelectorAll("path[data-lab]").forEach(p => {
+    const lab = p.dataset.lab; if (!lab) return;
+    const Lt = p.getTotalLength(), pt = p.getPointAtLength(Lt*0.5), p2 = p.getPointAtLength(Lt*0.5+2);
+    const horiz = Math.abs(p2.x-pt.x) > Math.abs(p2.y-pt.y);
+    const money_ = /\$/.test(lab), red = p.dataset.e==="invoice>writeoff";
+    const t = document.createElementNS("http://www.w3.org/2000/svg","text");
+    t.setAttribute("x", pt.x+6); t.setAttribute("y", pt.y+3);
+    t.setAttribute("class", "el"+(money_?" elv":"")+(red?" elr":""));
+    t.textContent = lab;
+    const bg = document.createElementNS("http://www.w3.org/2000/svg","rect");
+    svg.insertBefore(t, first); let bb = t.getBBox();
+    if (horiz){ t.setAttribute("x", pt.x-bb.width/2); t.setAttribute("y", pt.y-6); bb = t.getBBox(); }
+    bg.setAttribute("x", bb.x-2); bg.setAttribute("y", bb.y-1); bg.setAttribute("width", bb.width+4); bg.setAttribute("height", bb.height+2);
+    bg.setAttribute("rx", 3); bg.setAttribute("fill", "#fff"); bg.setAttribute("opacity", ".9");
+    svg.insertBefore(bg, t);
+  });
+  el.querySelectorAll(".gn").forEach(gn => gn.addEventListener("dblclick", () => openNode(gn.dataset.n, mode)));
+}
+
+/* ---------- double-click a process step ---------- */
+function openNode(id, mode){
+  const f = F(), m = META.metrics, e = META.evals || {}, d = META.company, P = PILOT && PILOT.run, g = mode==="guard";
+  const man = P ? P.inputs.min_manual : 12, rv = P ? P.inputs.min_review : 5;
+  const hAsis = f.changed*man/60, hNew = f.rev*rv/60;
+  const red = P ? P.reduction[1] : f.caught*0.8;
+  const topChanges = Object.entries(m.by_change).filter(([k]) => k!=="none").sort((a,b)=>b[1].count-a[1].count).slice(0,3)
+    .map(([k,v]) => `${CHG[k].replace(" change","")} ${kfmt(v.count)}`).join(" · ");
+  const T = (v, l, c="") => `<div class="tile ${c}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const tech = (t, lab="How it works") => t ? `<details class="tech"><summary>${lab}</summary><div>${t}</div></details>` : "";
+  const I = {
+    start: ["Order lines", "Every order line in 12 months", [T(f.N.toLocaleString(),"order lines"), T("≈ "+Math.round(f.N/365),"per day"), T(money(d.paid_value),"paid")]],
+    receive: ["Order received", "Order line created", [T(f.N.toLocaleString(),"orders"), T("16 h","to confirmation"), T(d.order_to_ship_days+" d","order to ship")]],
+    change: ["Order changed", "Where the risk starts", [T(pct(m.changed_share,0),"of orders change after entry"), T(`${d.changed_days} d`,`to ship, vs ${d.unchanged_days} d unchanged`,"bad"), T(Math.round(hAsis).toLocaleString()+" h","spent re-checking by hand today","bad")], `Most common first changes: ${topChanges}.`],
+    auto: ["Auto-approve", "Safe orders go straight through", [T(pct(m.band_share.low,0),"of orders, no person needed","win"), T("< 1 s","approval, no queue","win"), T(pct(m.band_writeoff_rate.low),"of these are ever written off")], "Risk below 5%."],
+    conf: ["Confirm with customer", "Agree it in writing before it ships", [T(kfmt(f.med),"orders in 12 months"), T(pct(m.band_writeoff_rate.medium,0),"would otherwise be written off","bad"), T(rv+" min","per order: the email is already drafted","win")], "Risk 5–20%. The rep gets the likely cause and a drafted confirmation."],
+    hold: ["Hold + escalate", "Nothing ships until it's sorted", [T(kfmt(f.high),"orders in 12 months"), T(pct(m.band_writeoff_rate.high,0),"would otherwise be written off","bad"), T("Finance","alerted with a drafted note","win")], "Risk 20% and above. Shipment held; Credit & Collections notified."],
+    confirm: ["Order confirmed", "", [T(kfmt(f.N*0.95),"confirmations"), T("2 d","to delivery")]],
+    ship: ["Goods shipped", "", [T(kfmt(f.N*0.93),"shipments"), T("1 d","to invoice")]],
+    invoice: ["Invoice sent", "", [T(kfmt(f.N*0.90),"invoices"), T(money(d.paid_value),"paid")]],
+    clear: ["Invoice paid", "Cash collected", [T(kfmt(f.N*0.87),"invoices paid"), T("21 d","median days to pay")]],
+    writeoff: ["Written off", g ? "Projected with ChangeSentry" : "Money lost today", g
+      ? [T(money(f.wo),"written off today","bad"), T(money(f.wo*(1-red)),"projected with ChangeSentry","win"), T("−"+pct(red,0),`vs −50% target${P?` · ${pct(P.p_hit_target,0)} chance in 90 days`:""}`,"win")]
+      : [T(money(f.wo),"written off in 12 months","bad"), T(f.woN,"order lines"), T(pct(f.wo/META.company.order_value,1),"of all order value","bad")]],
+    learn: ["Learn", "Gets sharper every month", [T("Every","reviewed order teaches the model"), T("Monthly","refresh, reviews kept near 5%"), T("Weekly","pilot read-out on catch rate")], "Outcome labels (paid, disputed, written off) retrain the risk ML model. The reviewer catch rate is updated with a Beta-binomial each week of the pilot."],
+  };
+  let title, sub, body;
+  if (id==="guard"){
+    title = "ChangeSentry"; sub = "One new step. Three wins.";
+    body = `<div class="tiles">${T("−"+pct(red,0),`write-offs: ${money(f.wo)} → ${money(f.wo*(1-red))}`,"win")}${T("−"+pct(1-hNew/hAsis,0),`order-desk hours: ${Math.round(hAsis).toLocaleString()} → ${Math.round(hNew).toLocaleString()}`,"win")}${T(pct(m.band_share.low,0),"of orders approved instantly","win")}</div>
+      <div class="cols3">
+        <div class="col"><div class="num">1</div><b>Spot the risky few</b><div class="big2">${pct(m.reviewed_share,0)}</div><div class="l">of orders hold <b>${pct(f.caught,0)}</b> of the money lost. Only those go to a person.</div>
+          ${tech(`Logistic regression on order size, customer history and the change itself (credit terms excluded). Scores every order in under 10 ms. AUC ${m.auc.toFixed(2)} on held-out orders.`)}</div>
+        <div class="col"><div class="num">2</div><b>Know why, instantly</b><div class="big2">${e.jev_cause_accuracy?pct(e.jev_cause_accuracy,0):"✓"}</div><div class="l">of causes called correctly from the customer's own emails: demand, price, entry error or supply.</div>
+          ${tech(`TypeSafe Jev structured-decision model: one choice question (cause) and one yes/no question (payment at risk). Runs only on flagged orders.${e.jev_n?` Accuracy from ${e.jev_n} labelled messages in LangSmith.`:""}`)}</div>
+        <div class="col"><div class="num">3</div><b>Act in minutes</b><div class="big2">${man} → ${rv} min</div><div class="l">per review. The customer email or Finance escalation is already drafted; a person approves.</div>
+          ${tech(`Claude drafts the message from the order, risk drivers and Jev's answer. LangGraph routes low / medium / high with conditional edges. Every run traced in LangSmith; draft quality judged by a second model.`)}</div>
+      </div>`;
+  } else {
+    const n = I[id]; if (!n) return;
+    [title, sub] = n; body = `<div class="tiles">${n[2].join("")}</div>${tech(n[3], "Details")}`;
+  }
+  $("#m-leg").style.display = "none";
+  $("#m-title").textContent = title; $("#m-sub").textContent = sub; $("#m-body").innerHTML = body;
+  $("#modal").classList.add("on");
+}
+
+/* ---------- AI assets ---------- */
+function fillEvals(e){
+  if (!e){ $("#evmsg").textContent = "Jev and drafting quality haven't been measured on this machine yet. Takes about 3 minutes."; return; }
+  $("#as-jev").textContent = pct(e.jev_cause_accuracy,0); $("#as-jev-s").textContent = `causes called correctly · ${e.jev_n} labelled messages · ${e.jev_source==="mock"?"offline stand-in":"live Jev"}`;
+  $("#jv-acc").textContent = pct(e.jev_cause_accuracy,0); $("#jv-acc-s").textContent = `causes called correctly (${e.jev_n} labelled messages)`;
+  $("#as-draft").textContent = e.draft_quality.toFixed(2); $("#as-draft-s").textContent = `draft quality, 0–1 · ${e.draft_n} drafts · graded by ${e.judge==="heuristic"?"rules":e.judge}`;
+  $("#dr-q").textContent = e.draft_quality.toFixed(2);
+  $("#evmsg").textContent = `Last run: Jev ${e.jev_source==="mock"?"offline stand-in":"live"}, drafts graded by ${e.judge==="heuristic"?"rules":e.judge}.`;
+}
+async function runEvals(){
+  $("#runev").disabled = true; $("#evmsg").textContent = "Running: 40 messages through Jev, 20 orders through the agent, drafts graded. About 3 minutes; traces appear in LangSmith.";
+  await fetch("/api/evals/run",{method:"POST"});
+  const t0 = Date.now();
+  const poll = async () => {
+    const r = await (await fetch("/api/evals")).json();
+    if (r.state==="running"){ $("#evmsg").textContent = `Running… ${Math.round((Date.now()-t0)/1000)} s`; return setTimeout(poll, 3000); }
+    $("#runev").disabled = false;
+    if (r.state==="error"){ $("#evmsg").innerHTML = `<span style="color:var(--red)">${esc(r.error)}</span>`; return; }
+    META.evals = r.summary; fillEvals(r.summary);
+  };
+  poll();
+}
+
+document.querySelectorAll(".asc").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".asc").forEach(x => x.classList.toggle("on", x===b));
+  document.querySelectorAll(".apanel").forEach(p => p.classList.toggle("on", p.id==="ap-"+b.dataset.a));
+}));
+function renderAssets(){
+  const m = META.metrics, imp = m.importance || [], mx = Math.max(...imp.map(d => Math.max(d.up, -d.down)), .01);
+  const lv = (m.change_type_effect||[]);
+  const extra = d => d.feature==="change_type" ? `<br>Up: ${lv.filter(x=>x.odds_x>1).map(x=>x.level.replace("_"," ")).join(", ")}<br>Down: ${lv.filter(x=>x.odds_x<1).map(x=>x.level.replace("_"," ")).join(", ")}` : "";
+  const tip = d => `<b>${d.label}</b><br>pushes risk up: ${pct(d.up,0)} · pulls it down: ${pct(-d.down,0)}<br>${pct(d.share,0)} of the model's total influence${extra(d)}`;
+  $("#imp").innerHTML = `<div></div><div class="dvh"><span>◀ lowers risk</span><span>raises risk ▶</span></div>` + imp.map(d => `<div class="l" data-t="${tip(d)}">${d.label}</div>
+    <div class="dv" data-t="${tip(d)}"><div class="dl">${d.down<-0.004?`<em>${pct(-d.down,0)}</em>`:""}<i style="width:${100*(-d.down)/mx}%"></i></div><div class="dz"></div><div class="dr"><i style="width:${100*d.up/mx}%"></i>${d.up>0.004?`<em>${pct(d.up,0)}</em>`:""}</div></div>`).join("");
+  const CT = {quantity:"Quantity", delivery_date:"Delivery date", material:"Material", price:"Price", plant:"Plant", route:"Route"};
+  $("#ctx").innerHTML = (m.change_type_effect||[]).filter(d => d.odds_x > 1).map(d => `<span data-t="A ${CT[d.level]||d.level} change makes a write-off about ${d.odds_x.toFixed(0)}× as likely as no change, other things equal">${CT[d.level]||d.level} change <b>×${d.odds_x>=10?d.odds_x.toFixed(0):d.odds_x.toFixed(1)}</b></span>`).join("");
+  const P = META.prompts || {};
+  if (P.drafter){ $("#dr-model").textContent = P.drafter.model; $("#rubric").textContent = P.judge.system; }
+}
+function showPrompt(which){
+  const P = META.prompts; if (!P) return;
+  const blk = (label, text) => `<div class="pblock"><div class="pl">${label}</div><pre class="redact" style="min-height:0;max-height:46vh;overflow:auto">${esc(text)}</pre></div>`;
+  $("#m-leg").style.display = "none";
+  if (which==="jev"){
+    $("#m-title").textContent = "Jev · full request"; $("#m-sub").textContent = `${P.jev.endpoint} · model ${P.jev.model} · example: order SO-148377, names as placeholders`;
+    $("#m-body").innerHTML = blk("State (what Jev reads)", P.jev.body.state) + blk("Questions (the only answers allowed)", JSON.stringify(P.jev.body.questions, null, 2));
+  } else {
+    $("#m-title").textContent = "Drafting AI · full prompt"; $("#m-sub").textContent = `Model: ${P.drafter.model} · example: order SO-148377, names as placeholders`;
+    $("#m-body").innerHTML = blk("System instructions", P.drafter.system) + blk("Order brief (built by the app)", P.drafter.user);
+  }
+  $("#modal").classList.add("on");
+}
+
+/* ---------- trust & privacy ---------- */
+// One pinned "Next" button (bottom-right, fixed) so the presenter never moves the cursor.
+function tlNextLabel(){ const st = [...document.querySelectorAll(".tls")], i = st.findIndex(x => x.classList.contains("on")), nx = st[i+1];
+  $("#tlnext").innerHTML = nx ? `Next: ${nx.querySelector("b").textContent} ›` : "↺ Back to step 1"; }
+function tlNext(){ const st = [...document.querySelectorAll(".tls")], i = st.findIndex(x => x.classList.contains("on")); (st[i+1] || st[0]).click(); }
+document.querySelectorAll(".tls").forEach((b, i, all) => b.addEventListener("click", () => {
+  all.forEach((x, j) => { x.classList.toggle("on", x===b); x.classList.toggle("done", j < i); });
+  document.querySelectorAll(".tpanel").forEach(p => p.classList.toggle("on", p.id===b.dataset.tp));
+  tlNextLabel();
+}));
+function showRedact(k, box){
+  const keys = box==="1" ? ["o","a"] : ["d","h"];
+  keys.forEach(x => $(`#r${box}-${x}`).classList.toggle("on", x===k));
+  const r = META.redaction; if (!r) return;
+  const hl = t => esc(t).replace(/\[[^\]]+\]/g, m => `<mark>${m}</mark>`);
+  const V = {o:[esc(r.before), "The customer's emails as they arrived. This never goes to an AI."],
+             a:[hl(r.after), "The AI still gets the meaning (project delayed, volume price assumed) without knowing who wrote it."],
+             d:[hl(r.draft_model), "This is all the AI wrote, and all LangSmith stores."],
+             h:[esc(r.draft_hydrated).replace(/(Marcus Bell|Ridgeline Agri Equipment)/g, "<mark>$1</mark>"), "Names filled back in on Keel & Co.'s side, just before a person approves it."]}[k];
+  $(`#redact${box}`).innerHTML = V[0]; $(`#redact${box}-note`).textContent = V[1];
+}
+let REL = null, REL_SEL = null, REL_MODE = "line";
+function relChart(){
+  // Illustrative pilot: deterministic pseudo-random weekly values that settle above their bars.
+  let seed = 7; const rnd = () => (seed = (seed*9301+49297)%233280)/233280;
+  REL = [
+    {k:"Cause agreement", c:"#4f46e5", start:.80, end:.90, bar:.85, who:"Jev", step:"ChangeSentry → why it changed",
+     q:"Did the reviewer agree with the cause Jev picked?"},
+    {k:"Alerts sent as drafted", c:"#1e2547", start:.64, end:.84, bar:.75, who:"Drafting AI model", step:"Confirm / Hold → the alert",
+     q:"Did the reviewer approve the drafted message without edits?"},
+    {k:"Flag precision", c:"#0e7490", start:.44, end:.58, bar:.50, who:"Risk ML model", step:"ChangeSentry → which orders get a person",
+     q:"Of the orders sent to a person, how many had a real problem?"},
+    {k:"Live uptime", c:"#8a8a93", start:.986, end:.997, bar:.99, n:.006, who:"All live services", step:"Every step",
+     q:"How often did the live models answer, rather than the fallback?"},
+  ].map(s => ({...s, v: Array.from({length:12}, (_,w) => Math.min(.999, s.start + (s.end-s.start)*(1-Math.exp(-w/3.5))/(1-Math.exp(-11/3.5)) + (rnd()-.5)*(s.n||.04)))}));
+  drawRel();
+}
+function relMode(m){ REL_MODE = m; $("#rm-line").classList.toggle("on", m==="line"); $("#rm-bar").classList.toggle("on", m==="bar");
+  if (m==="bar" && REL_SEL==null) REL_SEL = 0; drawRel(); }
+function relPick(i){ REL_SEL = (REL_SEL===i && REL_MODE==="line") ? null : i; drawRel(); }
+function drawRel(){
+  const S = REL, W=900, H=240, L=34, B=24, T=12, x = w => L + w*(W-L-10)/11;
+  const dp = s => s.bar>0.95 ? 1 : 0;
+  let g = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:260px">`;
+  if (REL_MODE==="line"){
+    const y = v => T + (1-(v-.4)/.6)*(H-T-B);
+    [.4,.6,.8,1].forEach(v => g += `<line x1="${L}" x2="${W-10}" y1="${y(v)}" y2="${y(v)}" stroke="#eee"/><text x="${L-6}" y="${y(v)+3}" text-anchor="end" font-size="10" fill="#9a9aa2">${v*100}%</text>`);
+    for (let w=0;w<12;w++) g += `<text x="${x(w)}" y="${H-6}" text-anchor="middle" font-size="10" fill="#9a9aa2">W${w+1}</text>`;
+    const order = S.map((s,i)=>i).sort((a,b) => (a===REL_SEL) - (b===REL_SEL));  // selected drawn last, on top
+    order.forEach(i => { const s = S[i], dim = REL_SEL!=null && i!==REL_SEL, sel = i===REL_SEL;
+      g += `<g opacity="${dim?.15:1}"><line x1="${L}" x2="${W-10}" y1="${y(s.bar)}" y2="${y(s.bar)}" stroke="${s.c}" stroke-dasharray="3 4" opacity="${sel?.9:.55}"/>`;
+      if (sel) g += `<text x="${W-12}" y="${y(s.bar)+12}" text-anchor="end" font-size="10" fill="${s.c}" stroke="#fff" stroke-width="3" paint-order="stroke">pass bar ${pct(s.bar,dp(s))}</text>`;
+      g += `<path d="${s.v.map((v,w)=>(w?"L":"M")+x(w)+" "+y(v)).join(" ")}" fill="none" stroke="${s.c}" stroke-width="${sel?3.5:2.2}" stroke-linejoin="round"/>`;
+      s.v.forEach((v,w) => { g += `<circle cx="${x(w)}" cy="${y(v)}" r="${sel?3.4:2.3}" fill="${s.c}" pointer-events="none"/>`;
+        if (sel) g += `<text x="${x(w)}" y="${y(v)-8}" text-anchor="middle" font-size="9.5" fill="${s.c}">${pct(v,dp(s))}</text>`;
+        if (!dim) g += `<circle cx="${x(w)}" cy="${y(v)}" r="6" fill="transparent" data-t="<b>${s.k} · week ${w+1}</b><br>${s.q}<br>${pct(v,dp(s))} · pass bar ${pct(s.bar,dp(s))}<br>Owner: ${s.who} · ${s.step}<br><i>illustrative</i>"/>`; });
+      g += `</g>`; });
+  } else {
+    const s = S[REL_SEL ?? 0], lo = s.bar>0.95 ? .95 : 0, y = v => T + (1-(v-lo)/(1-lo))*(H-T-B), bw = (W-L-10)/12*.62;
+    const xb = w => L + 6 + (w+.5)*(W-L-16)/12;
+    [lo, lo+(1-lo)/2, 1].forEach(v => g += `<line x1="${L}" x2="${W-10}" y1="${y(v)}" y2="${y(v)}" stroke="#eee"/><text x="${L-6}" y="${y(v)+3}" text-anchor="end" font-size="10" fill="#9a9aa2">${pct(v,0)}</text>`);
+    s.v.forEach((v,w) => { const ok = +pct(v,dp(s)).replace("%","") >= +pct(s.bar,dp(s)).replace("%",""), cx = xb(w);
+      g += `<rect x="${cx-bw/2}" y="${y(v)}" width="${bw}" height="${y(lo)-y(v)}" fill="${ok?s.c:"#c8312a"}" opacity="${ok?1:.8}" data-t="<b>${s.k} · week ${w+1}</b><br>${pct(v,dp(s))} · pass bar ${pct(s.bar,dp(s))} ${ok?"✓":"✗"}<br>Owner: ${s.who}<br><i>illustrative</i>"/>`;
+      g += `<text x="${cx}" y="${y(v)-5}" text-anchor="middle" font-size="10" fill="#55555c">${pct(v,dp(s))}</text>`;
+      g += `<text x="${cx}" y="${H-6}" text-anchor="middle" font-size="10" fill="#9a9aa2">W${w+1}</text>`; });
+    g += `<line x1="${L}" x2="${W-10}" y1="${y(s.bar)}" y2="${y(s.bar)}" stroke="${s.c==="#1e2547"?"#4f46e5":s.c}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${L+8}" y="${y(s.bar)-5}" font-size="10.5" font-weight="700" fill="#55555c" stroke="#fff" stroke-width="3" paint-order="stroke">pass bar ${pct(s.bar,dp(s))}</text>`;
+  }
+  $("#relchart").innerHTML = g + `</svg>`;
+  $("#rellegend").innerHTML = S.map((s,i) => { const last = s.v[11], ok = last >= s.bar, sel = i===REL_SEL;
+    return `<div class="rl2 ${sel?"sel":""} ${REL_SEL!=null&&!sel?"dim":""}" onclick="relPick(${i})"><div class="rlh"><span><i style="background:${s.c}"></i><b>${s.k}</b></span><span>${pct(last,dp(s))} <span class="${ok?"pass":""}">${ok?"✓":"✗"}</span> <span class="ink3">bar ${pct(s.bar,dp(s))}</span></span></div>
+      <div class="rlq">${s.q}</div><div class="rlc"><span class="own">${s.who}</span><span class="stp">${s.step}</span></div></div>`; }).join("") +
+    `<div class="tiny ink3" style="margin-top:8px">Click a metric to focus it · week 12 shown · dashed = pass bar</div>`;
+}
+
+/* ---------- 90-day pilot ---------- */
+let PILOT = null;
+function pilotInputs(){ return {threshold:+$("#i-thr").value/100, catch_rate:+$("#i-catch").value/100, min_manual:+$("#i-man").value, min_review:+$("#i-rev").value, sims:2000}; }
+function pilotLabels(){ const i = pilotInputs(); $("#v-thr").textContent = pct(i.threshold,0);
+  if (PILOT){ const S = PILOT.sweep, t = i.threshold; let a = S[0], b = S[S.length-1];
+    for (let k=0;k<S.length-1;k++) if (t>=S[k].threshold && t<=S[k+1].threshold){ a=S[k]; b=S[k+1]; }
+    const w = b.threshold===a.threshold ? 0 : (t-a.threshold)/(b.threshold-a.threshold), rpd = a.reviews_per_day + w*(b.reviews_per_day-a.reviews_per_day);
+    $("#thr-hint").innerHTML = `≈ <b>${rpd.toFixed(1)} reviews a day</b>. Lower = more reviewed, more caught.${t>=0.2?" 20% is where “high risk” starts; above it almost nothing is reviewed.":""}`; } $("#v-catch").textContent = pct(i.catch_rate,0); $("#v-man").textContent = i.min_manual+" min"; $("#v-rev").textContent = i.min_review+" min"; }
+["#i-thr","#i-catch","#i-man","#i-rev"].forEach(s => $(s).addEventListener("input", pilotLabels));
+async function runPilot(){
+  $("#runpilot").disabled = true; $("#runpilot").textContent = "Simulating…";
+  PILOT = await (await fetch("/api/pilot",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pilotInputs())})).json();
+  $("#runpilot").disabled = false; $("#runpilot").textContent = "Run 2,000 simulated pilots ▸";
+  renderPilot(); pilotLabels();
+}
+$("#runpilot").addEventListener("click", runPilot);
+function histHTML(h, fmt, okFn, target, n){
+  const c = h.counts, e = h.edges, mx = Math.max(...c);
+  return `<div class="hist">${c.map((v,k) => `<i class="${okFn(e[k],e[k+1])?"ok":""}" style="height:${100*v/mx}%" data-t="<b>${fmt(e[k])} to ${fmt(e[k+1])}</b><br>${v.toLocaleString()} pilots (${pct(v/n,1)})"></i>`).join("")}
+    ${target!=null?`<div class="tg" style="left:${100*(target-e[0])/(e[e.length-1]-e[0])}%"><span>target −50%</span></div>`:""}</div>
+    <div class="hx"><span>${fmt(e[0])}</span><span>${fmt((e[0]+e[e.length-1])/2)}</span><span>${fmt(e[e.length-1])}</span></div>`;
+}
+function sweepHTML(key, fmt, mag){
+  const S = PILOT.sweep, thr = PILOT.run.inputs.threshold, mx = Math.max(...S.map(s=>s[key]), 1e-9);
+  return `<div class="vb">` + S.map(s => { const sel = Math.abs(s.threshold-thr)<1e-6;
+    const tip = `<b>Send to a person if risk ≥ ${+(s.threshold*100).toFixed(1)}%</b><br>Write-offs −${pct(s.reduction,0)} · chance of −50%: ${pct(s.p_hit,0)}<br>Hours −${pct(s.labor_reduction,0)} · ${s.reviews_per_day.toFixed(1)} reviews/day<br>${money(s.saved)} stopped in 90 days<br><i>click to use</i>`;
+    return `<div class="${sel?"sel":""}" style="cursor:pointer" data-thr="${s.threshold}" data-t="${tip.replace(/"/g,"&quot;")}">≥ ${+(s.threshold*100).toFixed(1)}%</div>
+      <div class="bx" style="cursor:pointer" data-thr="${s.threshold}" data-t="${tip.replace(/"/g,"&quot;")}"><i class="${mag||sel?"mag":""}" style="width:${80*s[key]/mx}%;${sel?"":"opacity:"+(mag?.45:1)}"></i><span>${fmt(s[key])}</span></div>`; }).join("") + `</div>`;
+}
+function renderPilotDetail(){
+  const r = PILOT.run, i = r.inputs, n = i.sims, thr = pct(i.threshold,0);
+  const P = {
+    red: ["Write-off reduction", `Median −${pct(r.reduction[1],0)}: right at the −50% target.`,
+          "How much each simulated pilot cut write-offs", histHTML(r.hist, v => pct(v,0), (a) => a>=r.target-1e-9, r.target, n),
+          "Median reduction by review threshold", sweepHTML("reduction", v => "−"+pct(v,0))],
+    hit: ["Chance of hitting −50%", `${pct(r.p_hit_target,0)} of pilots reach the target at ≥ ${thr}. Lower the threshold to raise the odds.`,
+          "Pink pilots hit the target", histHTML(r.hist, v => pct(v,0), (a) => a>=r.target-1e-9, r.target, n),
+          "Chance of −50% by review threshold", sweepHTML("p_hit", v => pct(v,0))],
+    hrs: ["Order-desk hours", `${Math.round(r.hours_asis[1])} h → ${Math.round(r.hours_new[1])} h in 90 days; about ${(r.reviews[1]/90).toFixed(1)} reviews a day.`,
+          "Labor saved in each simulated pilot", histHTML(r.labor_hist, v => pct(v,0), () => true, null, n),
+          "Reviews per day by threshold", sweepHTML("reviews_per_day", v => v.toFixed(1)+"/day")],
+    sav: ["Write-offs stopped", `${money(r.saved[1])} kept in 90 days (median), out of ${money(r.writeoff_asis[1])} at risk.`,
+          "Dollars stopped in each simulated pilot", histHTML(r.saved_hist, v => money(v), () => true, null, n),
+          "Dollars stopped by threshold", sweepHTML("saved", v => money(v))],
+  }[PK];
+  $("#pl-head").textContent = P[0]; $("#pl-take").textContent = P[1];
+  $("#pl-hist-t").textContent = P[2]; $("#pl-hist").innerHTML = P[3];
+  $("#pl-sweep-t").textContent = P[4]; $("#pl-sweep").innerHTML = P[5];
+  $("#pl-sweep").querySelectorAll("[data-thr]").forEach(el => el.onclick = () => { $("#i-thr").value = Math.round(+el.dataset.thr*100) || 1; pilotLabels(); runPilot(); });
+}
+
+let PK = "red";
+document.querySelectorAll(".ktile").forEach(t => t.addEventListener("click", e => {
+  if (e.target.classList.contains("tip")) return;
+  PK = t.dataset.k; document.querySelectorAll(".ktile").forEach(x => x.classList.toggle("on", x===t)); renderPilotDetail();
+}));
+// floating tooltip for anything with data-t
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest("[data-t]"), ft = $("#ftip");
+  if (!el){ ft.style.display = "none"; return; }
+  ft.innerHTML = el.dataset.t; ft.style.display = "block";
+  const x = Math.min(e.clientX+14, innerWidth-ft.offsetWidth-8); ft.style.left = x+"px"; ft.style.top = (e.clientY+14)+"px";
+});
+
+function renderPilot(){
+  const r = PILOT.run, i = r.inputs;
+  $("#pl-red").textContent = "−"+pct(r.reduction[1],0);
+  $("#pl-red-s").textContent = `target −50% · range −${pct(r.reduction[0],0)} to −${pct(r.reduction[2],0)}`;
+  $("#pl-hit").textContent = pct(r.p_hit_target,0);
+  $("#pl-hit-s").textContent = `of pilots reach −50% at ≥ ${pct(i.threshold,0)} risk`;
+  $("#pl-hrs").textContent = "−"+pct(r.labor_reduction[1],0);
+  $("#pl-hrs-s").textContent = `${Math.round(r.hours_asis[1])} h → ${Math.round(r.hours_new[1])} h in 90 days`;
+  $("#pl-sav").textContent = money(r.saved[1]);
+  $("#pl-sav-s").textContent = `≈ ${money(r.saved[1]*365/90)} a year`;
+  renderPilotDetail();
+  const s2 = PILOT.sweep.find(x => Math.abs(x.threshold-0.02)<1e-6);
+  $("#pl-note").innerHTML = `<details class="tech"><summary>Why the range is wide</summary><div>A 90-day pilot sees only about ${Math.round(r.orders[1]*META.metrics.base_rate)} written-off orders, so luck moves the result a lot. Read the pilot on leading indicators (flag precision, catch rate, hours) rather than on the write-off total alone.</div></details>
+    <details class="tech"><summary>Method</summary><div>Monte Carlo: each of ${i.sims.toLocaleString()} pilots draws Poisson order volume (≈ ${Math.round(r.orders[1]).toLocaleString()} items), a Beta catch rate around ${pct(i.catch_rate,0)}, and triangular handling times, then replays held-out orders through the model. MCMC isn't needed: once reviews come back, the catch rate updates in closed form (Beta-binomial) and the simulation re-runs.</div></details>
+    <details class="tech"><summary>Labor baseline</summary><div>Today every changed order is re-checked by hand (${i.min_manual} min). With ChangeSentry only flagged orders are, with the cause and a draft ready (${i.min_review} min).</div></details>`;
+  // dashboard KPIs
+  $("#k-red").textContent = "−"+pct(r.reduction[1],0);
+  $("#k-red-s").textContent = `90-day pilot P50 · ${pct(r.p_hit_target,0)} chance of −50% · P10–P90 −${pct(r.reduction[0],0)} to −${pct(r.reduction[2],0)}`;
+  $("#k-lab").textContent = "−"+pct(r.labor_reduction[1],0);
+  $("#k-lab-s").textContent = `${Math.round(r.hours_asis[1])} h → ${Math.round(r.hours_new[1])} h per 90 days: only flagged orders, with cause + draft ready`;
+  drawGraph($("#g-big"), MODE, {big:true}); renderCmp();
+}
+
+function setMode(m){
+  MODE = m; $("#m-asis").classList.toggle("on", m==="asis"); $("#m-guard").classList.toggle("on", m==="guard");
+  drawGraph($("#g-big"), m, {big:true});
+}
+function renderCmp(){
+  const f = F(), m = META.metrics, P = PILOT && PILOT.run;
+  const red = P ? P.reduction[1] : f.caught*0.8, man = P ? P.inputs.min_manual : 12, rv = P ? P.inputs.min_review : 5;
+  const hA = f.changed*man/60, hN = f.rev*rv/60;
+  $("#cmp").innerHTML = `
+    <div class="k">Write-offs · target −50%</div>
+    <div class="a">${money(f.wo)}</div><div class="arrow">→</div><div class="b" style="color:var(--mag)">${money(f.wo*(1-red))}</div>
+    <div class="a tiny">12 months</div><div></div><div class="tiny muted">−${pct(red,0)} P50${P?` · ${pct(P.p_hit_target,0)} chance of −50%`:""}</div>
+    <div class="k">Order-desk labor</div>
+    <div class="a">${Math.round(hA).toLocaleString()} h</div><div class="arrow">→</div><div class="b">${Math.round(hN).toLocaleString()} h</div>
+    <div class="a tiny">every change by hand</div><div></div><div class="tiny muted">−${pct(1-hN/hA,0)} · ${pct(m.reviewed_share,0)} of orders, cause + draft ready</div>
+    <div class="k">Speed</div>
+    <div class="a">${META.company.changed_days} d</div><div class="arrow">→</div><div class="b">&lt;1 s for ${pct(m.band_share.low,0)}</div>
+    <div class="a tiny">changed order-to-ship</div><div></div><div class="tiny muted">low-risk changes approve instantly</div>`;
+}
+
+/* token animation along a list of edges */
+async function animatePath(el, nodes, speed=1){
+  const svg = el.querySelector("svg"), tok = svg.querySelector(".tok");
+  tok.setAttribute("r", 6);
+  for (let i=0;i<nodes.length-1;i++){
+    const p = svg.querySelector(`[data-e="${nodes[i]}>${nodes[i+1]}"]`); if(!p) continue;
+    p.classList.add("hit"); const L = p.getTotalLength(), t0 = performance.now(), dur = Math.max(260, L*3.2)/speed;
+    await new Promise(res => { const f = t => { const k = Math.min(1,(t-t0)/dur), pt = p.getPointAtLength(L*k);
+      tok.setAttribute("cx", pt.x); tok.setAttribute("cy", pt.y); k<1 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); });
+    mark(el, nodes[i+1], "done");
+  }
+}
+function mark(el, id, cls){ const g = el.querySelector(`[data-n="${id}"]`); if(!g) return; g.classList.remove("on","done"); if(cls) g.classList.add(cls); }
+
+/* ---------- live ---------- */
+function renderQueue(){
+  $("#queue").innerHTML = META.presets.map(p => {
+    const r = SESSION.seen.has(p.id) ? RESULTS[p.id] : null;
+    return `<div class="q ${p.id===SEL?"sel":""}" onclick="runOrder('${p.id}')">
+      ${r ? `<span class="badge chip ${r.band}">${r.band}</span>` : `<span class="badge ink3">new</span>`}
+      <div class="t">${esc(p.title)}</div><div class="tiny muted">${esc(p.tagline)}</div></div>`;
+  }).join("");
+  const p = META.presets.find(x => x.id===SEL);
+  $("#msgs").innerHTML = p ? p.messages.map(m => `<div class="msg"><b>${esc(m.from)}</b><br>${esc(m.text)}</div>`).join("") : `<div class="empty">Click an order to run it</div>`;
+}
+const RESULTS = {};
+
+function resetLive(){
+  drawGraph($("#g-live"), "guard", {});
+  ["#c-risk","#c-jev","#c-draft"].forEach(s => $(s).classList.remove("in"));
+  ["#o-val","#o-p","#o-exp","#o-act"].forEach(s => $(s).textContent = "–");
+  $("#o-chip").innerHTML = ""; $("#log").innerHTML = "";
+  $("#jevbody").innerHTML = `<div class="empty">Runs for medium and high risk</div>`;
+  $("#draftbody").innerHTML = `<div class="empty">Waiting for the agent…</div>`;
+}
+
+async function runOrder(id, speed=1){
+  if (BUSY) return; BUSY = true; $("#runall").disabled = true;
+  SEL = id; renderQueue(); resetLive();
+  const el = $("#g-live"), p = META.presets.find(x => x.id===id);
+  $("#o-title").textContent = p.title; $("#g-live-s").textContent = "running…";
+  mark(el, "receive", "on");
+  const [res] = await Promise.all([
+    fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({preset:id})}).then(r=>r.json()),
+    sleep(500/speed)
+  ]);
+  LAST = res; RESULTS[id] = res;
+  const o = res.order, changed = o.change_type && o.change_type!=="none";
+  $("#o-val").textContent = money(o.order_value);
+  // trigger
+  const head = changed ? ["start","receive","change","guard"] : ["start","receive","guard"];
+  mark(el, "receive", null);
+  const tl = {}; res.timeline.forEach(t => tl[t.node]=t);
+  logStep(tl.trigger);
+  await animatePath(el, head, speed);
+  mark(el, "guard", "on");
+  logStep(tl.enrich); await sleep(450/speed);
+  logStep(tl.score); showRisk(res);
+  await sleep(700/speed);
+  const branch = res.path.includes("hold_and_escalate") ? "hold" : res.path.includes("draft_confirm") ? "conf" : "auto";
+  if (tl.jev_classify){ logStep(tl.jev_classify); showJev(res); await sleep(900/speed); } else showJev(res);
+  mark(el, "guard", "done");
+  await animatePath(el, ["guard", branch], speed);
+  mark(el, branch, "on");
+  const term = tl.draft_confirm || tl.hold_and_escalate || tl.auto_approve; logStep(term);
+  showDraft(res); await sleep(600/speed);
+  mark(el, branch, "done");
+  if (branch!=="hold") await animatePath(el, [branch,"confirm","ship","invoice","clear"], speed*2.2);
+  logStep(tl.learn); mark(el, "learn", "done");
+  // impact
+  const act = res.path.find(n => ACTION[n]);
+  $("#o-act").textContent = ACTION[act] || "–";
+  $("#g-live-s").textContent = ACTION[act] || "";
+  if (!SESSION.seen.has(id)){
+    SESSION.seen.add(id); SESSION.n++; SESSION.val += o.order_value;
+    if (res.band==="low") SESSION.auto++; else { SESSION.rev++; SESSION.exp += res.risk.probability*o.order_value; }
+    $("#s-n").textContent = SESSION.n; $("#s-auto").textContent = SESSION.auto; $("#s-rev").textContent = SESSION.rev;
+    $("#s-val").textContent = money(SESSION.val); $("#s-exp").textContent = money(SESSION.exp);
+  }
+  traceLink(res);
+  BUSY = false; $("#runall").disabled = false; renderQueue();
+}
+function logStep(t){ if(!t) return; $("#log").insertAdjacentHTML("beforeend", `<div><span>${t.node.padEnd(18," ")}</span> ${esc(t.detail)} <span>(${t.ms} ms)</span></div>`); }
+
+$("#runall").addEventListener("click", async () => { for (const p of META.presets){ await runOrder(p.id, 1.8); await sleep(500); } });
+
+function showRisk(r){
+  const p = r.risk.probability, len = 283;
+  const col = r.band==="high" ? "#c8312a" : r.band==="medium" ? "#c27803" : "#1f8a4c";
+  $("#garc").setAttribute("stroke", col);
+  $("#garc").setAttribute("stroke-dasharray", `${Math.max(2, len*Math.min(1, p))} 400`);
+  $("#gval").textContent = pct(p);
+  $("#o-p").textContent = pct(p); $("#o-exp").textContent = money(p*r.order.order_value);
+  $("#o-chip").innerHTML = `<span class="chip ${r.band}">${r.band.toUpperCase()} RISK</span>`;
+  const top = r.risk.drivers.filter(d => d.contribution>0).slice(0,3);
+  const mx = Math.max(...top.map(d=>d.contribution), 0.01);
+  $("#topdrv").innerHTML = `<div class="tiny ink3">Top drivers up</div>` + (top.length ? top.map(d => `
+    <div class="row"><div>${esc(d.label)} <span class="ink3">${esc(d.value)}</span></div><div class="bar top"><i style="width:${100*d.contribution/mx}%"></i></div></div>`).join("") : `<div class="tiny muted">None: looks like a normal order</div>`);
+  $("#c-risk").classList.add("in");
+}
+function showJev(r){
+  if (!r.jev){ $("#jevsrc").textContent=""; $("#jevbody").innerHTML = `<div class="empty">Low risk: skipped. No model call, no cost.</div>`; $("#c-jev").classList.add("in"); return; }
+  $("#jevsrc").textContent = r.jev.source;
+  const c = r.jev.cause, probs = Object.entries(c.probabilities).sort((a,b)=>b[1]-a[1]);
+  $("#jevbody").innerHTML = `<div style="font-weight:600;margin-bottom:6px">${esc(CAUSE[c.choice]||c.choice)} <span class="tiny ink3">${pct(c.confidence,0)}</span></div>
+    <div class="mini">${probs.map(([k,v]) => `<div class="row"><div>${esc(CAUSE[k]||k)}</div><div class="bar ${k===c.choice?"top":""}"><i style="width:${100*v}%"></i></div></div>`).join("")}</div>
+    <div class="tiny" style="margin-top:10px">Payment at risk: <b>${pct(r.jev.payment_at_risk.probability,0)}</b> <span class="ink3">(yes/no)</span></div>`;
+  $("#c-jev").classList.add("in");
+}
+function showDraft(r){
+  if (!r.draft){ $("#draftsrc").textContent=""; $("#draftbody").innerHTML = `<div class="empty">✓ Auto-approved. Nobody had to look at this one.</div>`; $("#c-draft").classList.add("in"); return; }
+  const d = r.draft; $("#draftsrc").textContent = d.source;
+  $("#draftbody").innerHTML = `<div class="slack"><div class="hd"><span>${esc(d.channel||"#order-desk-alerts")}</span><span>to ${chips(d.recipients)}</span></div>
+    <div class="bd"><div class="who"><div class="ava">S</div><div><b>ChangeSentry</b> <span class="tiny ink3">APP</span></div></div><b>${esc(d.subject)}</b>\n${md(d.body)}</div>
+    <div class="ft"><button class="ok" onclick="decide(this,'Approved')">Approve</button><button onclick="decide(this,'Editing')">Edit</button><button onclick="decide(this,'Held')">${r.band==="high"?"Keep hold":"Hold"}</button></div></div>`;
+  $("#c-draft").classList.add("in");
+}
+const md = t => esc(t).replace(/&lt;@([^&]+?)&gt;/g, '<span class="mention">@$1</span>')
+  .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(\S.+?)\*/g, "<b>$1</b>");
+const chips = arr => (arr||[]).map(r => `<span class="mention on-dark">@${esc(r)}</span>`).join(" ");
+async function decide(btn, what){
+  const box = btn.parentElement; box.innerHTML = `<span class="tiny">✓ ${what} · saving…</span>`;
+  let logged = false;
+  try { logged = (await (await fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({run_id: LAST && LAST.run_id, decision: what})})).json()).logged; } catch(e){}
+  box.innerHTML = `<span class="tiny">✓ ${what} · ${logged ? "added to the trace in LangSmith as reviewer feedback" : "logged as an outcome for retraining"}</span>`;
+}
+async function traceLink(res){
+  const el = $("#tracesrc");
+  if (!res.tracing){ el.innerHTML = `<span class="ink3">LangSmith off</span>`; return; }
+  el.innerHTML = `<span class="ink3">sending to LangSmith…</span>`;
+  for (let i=0;i<12;i++){
+    if (!LAST || LAST.run_id!==res.run_id) return;  // a newer order started
+    const r = await (await fetch("/api/trace/"+res.run_id)).json();
+    if (r.url){ el.innerHTML = `<a class="lslink" href="${r.url}" target="_blank" rel="noopener">Open trace in LangSmith ↗</a>`; return; }
+    await sleep(1500);
+  }
+  el.innerHTML = `<span class="ink3">trace sent; open the project in LangSmith</span>`;
+}
+$("#pushds") && $("#pushds").addEventListener("click", async () => {
+  $("#pushmsg").textContent = "uploading…";
+  const r = await (await fetch("/api/push_dataset",{method:"POST"})).json();
+  $("#pushmsg").innerHTML = r.ok ? `✓ ${r.added} new of ${r.total} in <b>${esc(r.dataset)}</b>${r.url?` · <a class="lslink" href="${r.url}" target="_blank" rel="noopener">open ↗</a>`:""}` : `<span style="color:var(--red)">${esc(r.error)}</span>`;
+});
+
+function openModal(){
+  if(!LAST) return;
+  const r = LAST.risk, ds = r.drivers.filter(d => Math.abs(d.contribution) >= 0.01);
+  const mx = Math.max(...ds.map(d=>Math.abs(d.contribution)), 0.01);
+  $("#m-leg").style.display = "";
+  $("#m-title").textContent = `Why ${pct(r.probability)}? · ${LAST.order.item_id}`;
+  $("#m-sub").textContent = `Typical unchanged order: ${pct(r.baseline_probability)}. Each bar = coefficient × (this order − typical order).`;
+  $("#m-body").innerHTML = ds.map(d => {
+    const w = 50*Math.abs(d.contribution)/mx, up = d.contribution>0;
+    return `<div class="drv"><div class="lab"><b>${esc(d.label)}</b> <span>${esc(d.value)}</span></div>
+      <div class="axis"><div class="mid"></div><i class="${up?"up":"dn"}" style="${up?`left:50%`:`left:${50-w}%`};width:${w}%"></i></div>
+      <div class="tiny" style="text-align:right;color:${up?"var(--mag)":"var(--teal)"}">${up?"+":""}${d.contribution.toFixed(2)}</div></div>`;
+  }).join("");
+  $("#modal").classList.add("on");
+}
+function closeModal(){ $("#modal").classList.remove("on"); }
+$("#gauge").addEventListener("dblclick", openModal);
+$("#modal").addEventListener("click", e => { if(e.target.id==="modal") closeModal(); });
+init();
+</script>
+</body>
+</html>
